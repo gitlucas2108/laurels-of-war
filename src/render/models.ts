@@ -1,0 +1,268 @@
+// Modelos próprios, gerados por código: nenhum arquivo de terceiros.
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import { CreateBoxVertexData } from '@babylonjs/core/Meshes/Builders/boxBuilder';
+import { L, LEAF } from './textures';
+
+type V3 = [number, number, number];
+// Partes animadas pelo shader.
+export const T = { body: 0, legL: 1, legR: 2, armR: 3, armL: 4, h1: 5, h2: 6, h3: 7, h4: 8, sword: 9, spear: 9.4, cloth: 10, head: 11 };
+const TEAM = [1, 1, 1, 1] as const;
+type Col = V3 | typeof TEAM;
+const SKIN: V3 = [0.76, 0.56, 0.42], BRONZE: V3 = [0.74, 0.55, 0.27], IRON: V3 = [0.62, 0.63, 0.65], WOOD: V3 = [0.42, 0.3, 0.19], LINEN: V3 = [0.8, 0.75, 0.63], DARK: V3 = [0.24, 0.17, 0.12], LEATHER: V3 = [0.46, 0.3, 0.18];
+// Orientação dos triângulos usada pelo motor, lida de uma caixa dele.
+const SIGN = (() => { const b = CreateBoxVertexData({ size: 1 }), p = b.positions!, q = b.indices!, v = (k: number) => [p[q[k] * 3], p[q[k] * 3 + 1], p[q[k] * 3 + 2]] as V3; return Math.sign(dot(cross(sub(v(1), v(0)), sub(v(2), v(0))), [b.normals![q[0] * 3], b.normals![q[0] * 3 + 1], b.normals![q[0] * 3 + 2]])); })();
+function sub(a: V3, b: V3): V3 { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function cross(a: V3, b: V3): V3 { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function dot(a: V3, b: V3) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function norm(a: V3): V3 { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+
+interface Look2 { col: Col; mat: number; gloss?: number; tag?: number; piv?: V3; tu?: number; tv?: number; dark?: number }
+// Anel de uma forma arredondada: centro, raio lateral, raio perpendicular.
+type Ring = [x: number, y: number, z: number, a: number, b: number];
+
+export class Geo {
+  p: number[] = []; n: number[] = []; c: number[] = []; a: number[] = []; b: number[] = []; m: number[] = []; i: number[] = [];
+  constructor(public lod = 0) {}
+  vert(p: V3, n: V3, u: number, v: number, q: Look2, shade = 1) {
+    const w = q.piv ?? [0, 0, 0]; this.p.push(...p); this.n.push(...n); this.c.push(q.col[0] * shade, q.col[1] * shade, q.col[2] * shade, q.col.length === 4 ? 1 : 0);
+    this.a.push(q.tag ?? 0, w[1]); this.b.push(w[2], w[0]); this.m.push(q.mat, u, v, q.gloss ?? 0); return this.p.length / 3 - 1;
+  }
+  tri(a: number, b: number, c: number) {
+    const v = (k: number) => this.p.slice(k * 3, k * 3 + 3) as V3, f = cross(sub(v(b), v(a)), sub(v(c), v(a))), n = this.n; if (Math.hypot(...f) < 1e-9) return;
+    const s = f[0] * (n[a * 3] + n[b * 3] + n[c * 3]) + f[1] * (n[a * 3 + 1] + n[b * 3 + 1] + n[c * 3 + 1]) + f[2] * (n[a * 3 + 2] + n[b * 3 + 2] + n[c * 3 + 2]);
+    Math.sign(s) === SIGN ? this.i.push(a, b, c) : this.i.push(a, c, b);
+  }
+  // Superfície lisa que passa pelos anéis: corpos, membros, elmos, cavalos.
+  tube(rings: Ring[], seg: number, q: Look2, arc: [number, number] = [0, 1]) {
+    if (this.lod === 1 && rings.length > 5) rings = rings.filter((_, i) => i % 2 === 0 || i === rings.length - 1);
+    if (this.lod === 2 && rings.length > 3) { const k = rings.length - 1, wide = rings.reduce((m, r, i) => (i > 0 && i < k && r[3] > rings[m][3] ? i : m), 1); rings = [rings[0], rings[wide], rings[k]]; }
+    const full = arc[1] - arc[0] >= 1; seg = Math.max(full ? 3 : 2, Math.round(seg * [1, 0.7, 0.5][this.lod])); const start = this.p.length / 3, tu = q.tu ?? 1, tv = q.tv ?? 1; let len = 0; const at = [0];
+    for (let k = 1; k < rings.length; k++) at.push((len += Math.hypot(rings[k][0] - rings[k - 1][0], rings[k][1] - rings[k - 1][1], rings[k][2] - rings[k - 1][2]) + Math.abs(rings[k][3] - rings[k - 1][3]) * 0.5));
+    rings.forEach((r, k) => {
+      const p0 = rings[Math.max(0, k - 1)], p1 = rings[Math.min(rings.length - 1, k + 1)], d: V3 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], dl = Math.hypot(...d) || 1e-3, t = norm(d), dt = t[0];
+      const side = norm([1 - t[0] * dt, -t[1] * dt, -t[2] * dt]), bin = cross(t, side), slope = ((p1[3] - p0[3]) / dl + (p1[4] - p0[4]) / dl) / 2;
+      for (let j = 0; j <= seg; j++) {
+        const u = arc[0] + ((arc[1] - arc[0]) * j) / seg, th = Math.PI / 2 + u * Math.PI * 2, c = Math.cos(th), s = Math.sin(th), a = Math.max(r[3], 1e-4), b = Math.max(r[4], 1e-4);
+        const nn = norm([(side[0] * c) / a + (bin[0] * s) / b, (side[1] * c) / a + (bin[1] * s) / b, (side[2] * c) / a + (bin[2] * s) / b]);
+        this.vert([r[0] + side[0] * c * a + bin[0] * s * b, r[1] + side[1] * c * a + bin[1] * s * b, r[2] + side[2] * c * a + bin[2] * s * b], norm([nn[0] - t[0] * slope, nn[1] - t[1] * slope, nn[2] - t[2] * slope]), u * tu, (at[k] / (len || 1)) * tv, q, 1 - (q.dark ?? 0) * (1 - k / (rings.length - 1)));
+      }
+    });
+    for (let k = 0; k < rings.length - 1; k++) for (let j = 0; j < seg; j++) { const a = start + k * (seg + 1) + j, b = a + seg + 1; this.tri(a, b, a + 1); this.tri(a + 1, b, b + 1); }
+  }
+  // Fita ou chapa de quatro cantos, visível dos dois lados.
+  quad(a: V3, b: V3, c: V3, d: V3, q: Look2, both = true, n?: V3) {
+    const f = n ?? norm(cross(sub(b, a), sub(d, a))); for (const s of both ? [1, -1] : [1]) { const m: V3 = [f[0] * s, f[1] * s, f[2] * s], k = this.vert(a, m, 0, 0, q), l = this.vert(b, m, q.tu ?? 1, 0, q), e = this.vert(c, m, q.tu ?? 1, q.tv ?? 1, q), g = this.vert(d, m, 0, q.tv ?? 1, q); this.tri(k, l, e); this.tri(k, e, g); }
+  }
+  box(w: number, h: number, d: number, at: V3, q: Look2, ry = 0) {
+    const b = CreateBoxVertexData({ width: w, height: h, depth: d }), P = b.positions!, N = b.normals!, U = b.uvs!, s = this.p.length / 3, c = Math.cos(ry), z = Math.sin(ry);
+    for (let k = 0; k < P.length / 3; k++) this.vert([P[k * 3] * c + P[k * 3 + 2] * z + at[0], P[k * 3 + 1] + at[1], -P[k * 3] * z + P[k * 3 + 2] * c + at[2]], [N[k * 3] * c + N[k * 3 + 2] * z, N[k * 3 + 1], -N[k * 3] * z + N[k * 3 + 2] * c], U[k * 2] * (q.tu ?? 1), U[k * 2 + 1] * (q.tv ?? 1), q);
+    for (const i of b.indices!) this.i.push(i + s);
+  }
+  // Escudo: contorno arredondado, curvatura e verso de madeira.
+  shield(at: V3, w: number, h: number, round: number, bend: number, dome: number, q: Look2) {
+    const seg = [26, 12, 6][this.lod], rs = this.lod === 2 ? [0, 1] : [0, 0.6, 1], back: Look2 = { ...q, col: [0.42, 0.31, 0.2], mat: L.wood, gloss: 0 };
+    for (const f of [1, -1]) {
+      const s = this.p.length / 3, k = f > 0 ? q : back;
+      for (const r of rs) for (let j = 0; j <= seg; j++) {
+        const t = (j / seg) * Math.PI * 2 + 0.26, c = Math.cos(t), e = Math.sin(t), g = Math.pow(Math.abs(c) ** round + Math.abs(e) ** round, -1 / round), x = c * g * r, y = e * g * r, X = x * w, Z = dome * (1 - x * x - y * y) - bend * x * x;
+        const n = norm([(2 * (dome + bend) * x) / w, (2 * dome * y) / h, 1]); this.vert([at[0] + X, at[1] + y * h, at[2] + Z - (f < 0 ? 0.012 : 0)], [n[0] * f, n[1] * f, n[2] * f], 0.5 + x * 0.49, 0.5 + y * 0.49, k, 0.82 + 0.18 * (0.5 + y * 0.5));
+      }
+      for (let r = 0; r < rs.length - 1; r++) for (let j = 0; j < seg; j++) { const a = s + r * (seg + 1) + j, b = a + seg + 1; this.tri(a, b, a + 1); this.tri(a + 1, b, b + 1); }
+    }
+  }
+  data() { const v = new VertexData(); v.positions = this.p; v.normals = this.n; v.colors = this.c; v.uvs = this.a; v.uvs2 = this.b; v.tangents = this.m; v.indices = this.i; return v; }
+}
+
+interface Look {
+  body: 'mail' | 'linen' | 'tunic' | 'bare' | 'bronze'; skirt: Col; strips?: boolean; helm: 'dome' | 'cap' | 'greek' | null; helmCol?: V3; crest?: 'feathers' | 'tail' | 'comb' | 'cross' | null; crestCol?: Col;
+  shield: 'scutum' | 'aspis' | 'parma' | 'long' | 'caetra' | null; weapon: 'sword' | 'spear' | 'javelin' | 'sling' | 'bow'; cape?: boolean; greaves?: boolean; trousers?: boolean; hair?: V3; pelt?: boolean;
+}
+const LOOKS: Record<string, Look> = {
+  legionary: { body: 'mail', skirt: TEAM, helm: 'dome', crest: 'feathers', crestCol: [0.2, 0.09, 0.12], shield: 'scutum', weapon: 'sword', greaves: true },
+  spearman: { body: 'mail', skirt: TEAM, strips: true, helm: 'dome', crest: 'tail', crestCol: [0.72, 0.66, 0.54], shield: 'scutum', weapon: 'spear', greaves: true },
+  skirmisher: { body: 'tunic', skirt: TEAM, helm: 'cap', pelt: true, shield: 'caetra', weapon: 'javelin' },
+  hoplite: { body: 'linen', skirt: TEAM, strips: true, helm: 'greek', crest: 'comb', crestCol: TEAM, shield: 'aspis', weapon: 'spear', greaves: true },
+  gaul: { body: 'bare', skirt: [0.45, 0.4, 0.27], trousers: true, helm: null, shield: 'long', weapon: 'sword', hair: [0.66, 0.46, 0.22] },
+  iberian: { body: 'tunic', skirt: TEAM, helm: 'cap', helmCol: LEATHER, crest: 'tail', crestCol: [0.3, 0.13, 0.1], shield: 'long', weapon: 'sword' },
+  archer: { body: 'tunic', skirt: TEAM, helm: 'cap', helmCol: [0.62, 0.52, 0.36], shield: null, weapon: 'bow' },
+  centurion: { body: 'mail', skirt: TEAM, strips: true, helm: 'dome', crest: 'cross', crestCol: [0.86, 0.82, 0.72], shield: 'scutum', weapon: 'sword', greaves: true, cape: true },
+  slinger: { body: 'tunic', skirt: TEAM, helm: null, shield: null, weapon: 'sling', hair: DARK },
+  cavalry: { body: 'mail', skirt: TEAM, helm: 'dome', crest: 'tail', crestCol: [0.24, 0.14, 0.1], shield: 'parma', weapon: 'spear', cape: true },
+  numidian: { body: 'tunic', skirt: LINEN, helm: null, shield: 'caetra', weapon: 'javelin', hair: [0.14, 0.1, 0.08] },
+  general: { body: 'bronze', skirt: TEAM, strips: true, helm: 'greek', crest: 'comb', crestCol: TEAM, shield: null, weapon: 'sword', cape: true, greaves: true },
+};
+const mounted = (kind: string) => kind === 'cavalry' || kind === 'numidian' || kind === 'general';
+
+function man(g: Geo, K: Look, y: number, rider: boolean) {
+  const lod = g.lod, near = lod === 0, up = (r: Ring[]): Ring[] => r.map(q => [q[0], q[1] + y, q[2], q[3], q[4]]);
+  const sh = 1.4 + y, hip = 0.86 + y, legCol: V3 = K.trousers ? [0.47, 0.36, 0.24] : SKIN, legMat = K.trousers ? L.cloth : L.skin;
+  for (const s of [-1, 1]) {
+    if (rider) {
+      g.tube(up([[s * 0.1, 0.86, -0.02, 0.09, 0.1], [s * 0.25, 0.78, 0.18, 0.08, 0.085], [s * 0.31, 0.68, 0.28, 0.062, 0.066]]), 7, { col: legCol, mat: legMat });
+      g.tube(up([[s * 0.32, 0.26, 0.1, 0.036, 0.04], [s * 0.325, 0.48, 0.18, 0.055, 0.06], [s * 0.31, 0.7, 0.28, 0.058, 0.062]]), 7, { col: K.greaves ? BRONZE : legCol, mat: K.greaves ? L.metal : legMat, gloss: K.greaves ? 0.7 : 0 });
+      if (lod < 2) g.tube(up([[s * 0.32, 0.23, 0.04, 0.035, 0.03], [s * 0.33, 0.23, 0.16, 0.045, 0.035], [s * 0.34, 0.22, 0.27, 0.025, 0.02]]), 6, { col: DARK, mat: L.plain });
+    } else {
+      const tag = s < 0 ? T.legL : T.legR, piv: V3 = [s * 0.1, hip, 0], q = { tag, piv };
+      g.tube(up([[s * 0.105, 0.44, 0.01, 0.055, 0.06], [s * 0.1, 0.62, 0, 0.074, 0.08], [s * 0.1, 0.9, 0, 0.092, 0.1]]), 8, { col: legCol, mat: legMat, ...q });
+      if (K.greaves && lod < 2) g.tube(up([[s * 0.105, 0.09, 0, 0.046, 0.05], [s * 0.105, 0.3, -0.008, 0.066, 0.07], [s * 0.105, 0.5, 0.014, 0.063, 0.07]]), 8, { col: BRONZE, mat: L.metal, gloss: 0.7, ...q });
+      else g.tube(up([[s * 0.105, 0.05, -0.005, 0.036, 0.04], [s * 0.105, 0.3, -0.012, 0.058, 0.064], [s * 0.105, 0.46, 0.008, 0.055, 0.06]]), 8, { col: K.greaves ? BRONZE : legCol, mat: legMat, ...q });
+      if (lod < 2) g.tube(up([[s * 0.105, 0.05, -0.07, 0.03, 0.035], [s * 0.11, 0.05, 0.05, 0.048, 0.05], [s * 0.115, 0.03, 0.19, 0.032, 0.022]]), 6, { col: DARK, mat: L.strips, ...q });
+    }
+  }
+  // Túnica, saiote e tronco.
+  const low = rider ? 0.72 : 0.56;
+  g.tube(up([[0, low, 0.01, rider ? 0.24 : 0.215, rider ? 0.2 : 0.185], [0, 0.78, 0, 0.19, 0.16], [0, 1.02, 0, 0.155, 0.12]]), 14, { col: K.skirt, mat: L.cloth, tu: 2, dark: 0.35 });
+  if (K.strips) g.tube(up([[0, low + 0.09, 0.01, rider ? 0.235 : 0.212, 0.182], [0, 1.0, 0, 0.165, 0.128]]), 14, { col: K.body === 'linen' ? LINEN : LEATHER, mat: L.strips, tu: 2 });
+  const torso: Ring[] = [[0, 0.93, 0, 0.172, 0.135], [0, 1.04, 0, 0.16, 0.125], [0, 1.2, 0.004, 0.19, 0.142], [0, 1.32, 0, 0.198, 0.138], [0, 1.4, -0.004, 0.168, 0.112], [0, 1.46, -0.006, 0.085, 0.078]];
+  const wear: Record<Look['body'], Look2> = { mail: { col: IRON, mat: L.mail, gloss: 0.55, tu: 2, tv: 1.2 }, linen: { col: LINEN, mat: L.linen, tu: 2 }, tunic: { col: K.skirt === TEAM ? TEAM : LINEN, mat: L.cloth, tu: 2 }, bare: { col: SKIN, mat: L.skin, tu: 2 }, bronze: { col: BRONZE, mat: L.metal, gloss: 0.9 } };
+  g.tube(up(torso), 14, { ...wear[K.body], dark: 0.25 });
+  if (lod < 2) g.tube(up([[0, 0.99, 0, 0.176, 0.14], [0, 1.045, 0, 0.174, 0.138]]), 12, { col: LEATHER, mat: L.plain, gloss: 0.15 });
+  if (near && (K.body === 'mail' || K.body === 'linen')) for (const s of [-1, 1]) g.tube(up([[s * 0.1, 1.2, 0.142, 0.05, 0.014], [s * 0.115, 1.38, 0.105, 0.055, 0.016], [s * 0.12, 1.44, 0, 0.055, 0.02], [s * 0.115, 1.36, -0.12, 0.055, 0.016]]), 6, { ...wear[K.body], tu: 0.6 });
+  if (near && K.shield !== 'caetra') g.tube([[0.12, 1.42 + y, 0.06, 0.02, 0.012], [-0.02, 1.2 + y, 0.155, 0.02, 0.01], [-0.17, 0.98 + y, 0.08, 0.02, 0.012]], 4, { col: DARK, mat: L.plain });
+
+  // Cabeça, elmo e cabelo.
+  const hq = { tag: T.head, piv: [0, sh, 0] as V3 };
+  g.tube(up([[0, 1.43, -0.005, 0.055, 0.058], [0, 1.52, 0.005, 0.052, 0.058]]), 8, { col: SKIN, mat: L.skin, ...hq });
+  g.tube(up([[0, 1.505, 0.03, 0.035, 0.04], [0, 1.54, 0.022, 0.06, 0.076], [0, 1.6, 0.012, 0.074, 0.092], [0, 1.67, 0.008, 0.079, 0.097], [0, 1.74, 0, 0.066, 0.082], [0, 1.785, -0.004, 0.012, 0.014]]), 10, { col: SKIN, mat: L.face, ...hq });
+  if (near) g.tube(up([[0, 1.585, 0.112, 0.016, 0.014], [0, 1.645, 0.1, 0.009, 0.01]]), 4, { col: SKIN, mat: L.skin, ...hq });
+  const metal: Look2 = { col: K.helmCol ?? BRONZE, mat: K.helmCol ? L.plain : L.metal, gloss: K.helmCol ? 0.1 : 0.85, ...hq };
+  if (K.helm === 'dome' || K.helm === 'greek') {
+    g.tube(up([[0, 1.655, -0.004, 0.112, 0.128], [0, 1.67, -0.004, 0.096, 0.112], [0, 1.74, -0.006, 0.088, 0.103], [0, 1.8, -0.008, 0.062, 0.073], [0, 1.84, -0.008, 0.022, 0.024], [0, 1.87, -0.008, 0.012, 0.012]]), 12, metal);
+    if (lod < 2) { g.tube(up([[0, 1.67, -0.09, 0.08, 0.02], [0, 1.6, -0.115, 0.088, 0.02], [0, 1.565, -0.155, 0.1, 0.014]]), 8, metal); for (const s of [-1, 1]) g.quad([s * 0.09, 1.66 + y, 0.03], [s * 0.076, 1.66 + y, 0.085], [s * 0.06, 1.55 + y, 0.098], [s * 0.078, 1.545 + y, 0.045], metal); }
+  } else if (K.helm === 'cap') g.tube(up([[0, 1.65, 0, 0.09, 0.106], [0, 1.72, -0.004, 0.087, 0.102], [0, 1.79, -0.008, 0.05, 0.06], [0, 1.815, -0.008, 0.006, 0.006]]), 10, { ...metal, col: K.helmCol ?? LEATHER, mat: L.plain, gloss: 0.1 });
+  if (K.pelt) g.tube(up([[0, 1.3, -0.15, 0.13, 0.03], [0, 1.5, -0.12, 0.11, 0.045], [0, 1.68, -0.06, 0.1, 0.09], [0, 1.79, 0, 0.09, 0.075], [0, 1.75, 0.09, 0.05, 0.05]]), 8, { col: [0.5, 0.42, 0.33], mat: L.hair, ...hq });
+  if (K.hair) { g.tube(up([[0, 1.5, -0.075, 0.07, 0.04], [0, 1.6, -0.035, 0.088, 0.082], [0, 1.7, -0.012, 0.09, 0.1], [0, 1.78, -0.008, 0.06, 0.07], [0, 1.805, -0.006, 0.006, 0.006]]), 10, { col: K.hair, mat: L.hair, ...hq }); }
+  const cq: Look2 = { col: K.crestCol ?? TEAM, mat: L.hair, ...hq };
+  if (K.crest === 'feathers') { if (lod < 2) for (const s of [-1, 0, 1]) g.quad([s * 0.02 - 0.012, 1.82 + y, -0.01], [s * 0.02 + 0.012, 1.82 + y, -0.01], [s * 0.075 + 0.02, 2.13 + y - Math.abs(s) * 0.03, -0.05], [s * 0.075 - 0.02, 2.13 + y - Math.abs(s) * 0.03, -0.05], cq); else g.quad([-0.02, 1.8 + y, 0], [0.02, 1.8 + y, 0], [0.06, 2.1 + y, -0.04], [-0.06, 2.1 + y, -0.04], cq); }
+  if (K.crest === 'tail') g.tube(up([[0, 1.5, -0.2, 0.012, 0.012], [0, 1.68, -0.18, 0.03, 0.03], [0, 1.82, -0.1, 0.028, 0.03], [0, 1.865, -0.01, 0.014, 0.016]]), 6, cq);
+  if (K.crest === 'comb') g.tube(up([[0, 1.58, -0.17, 0.014, 0.03], [0, 1.74, -0.16, 0.02, 0.055], [0, 1.87, -0.08, 0.022, 0.06], [0, 1.91, 0.02, 0.022, 0.055], [0, 1.84, 0.12, 0.014, 0.03]]), 6, cq);
+  if (K.crest === 'cross') g.tube(up([[-0.17, 1.8, 0, 0.03, 0.02], [-0.1, 1.9, 0, 0.055, 0.028], [0, 1.94, 0, 0.06, 0.03], [0.1, 1.9, 0, 0.055, 0.028], [0.17, 1.8, 0, 0.03, 0.02]]), 6, cq);
+  if (K.cape) g.tube(up([[0, 0.72, -0.24, 0.24, 0.03], [0, 1.05, -0.19, 0.22, 0.035], [0, 1.42, -0.09, 0.17, 0.045]]), 10, { col: TEAM, mat: L.cloth, tag: T.cloth, piv: [0, sh, -0.1], tu: 2 });
+
+  // Braço direito: a mão guarda o pivô da arma.
+  const ar: V3 = [0.225, sh, 0], al: V3 = [-0.225, sh, 0], sleeve: Look2 = K.body === 'bare' ? { col: SKIN, mat: L.skin } : { col: K.skirt, mat: L.cloth };
+  g.tube(up([[0.245, 0.87, 0, 0.028, 0.034], [0.245, 0.93, 0, 0.032, 0.034], [0.245, 1.08, 0, 0.044, 0.046], [0.24, 1.16, 0, 0.042, 0.044], [0.23, 1.34, 0, 0.056, 0.058]]), 8, { col: SKIN, mat: L.skin, tag: T.armR, piv: ar });
+  g.tube(up([[0.24, 1.19, 0, 0.072, 0.076], [0.225, 1.36, 0, 0.074, 0.08], [0.19, 1.44, 0, 0.03, 0.05]]), 8, { ...sleeve, tag: T.armR, piv: ar, dark: 0.2 });
+  // Braço esquerdo já dobrado, segurando o escudo ou as rédeas.
+  g.tube(up([[-0.23, 1.1, 0.24, 0.032, 0.032], [-0.262, 1.1, 0.03, 0.045, 0.045], [-0.25, 1.2, -0.01, 0.046, 0.046], [-0.235, 1.34, 0, 0.056, 0.058]]), 7, { col: SKIN, mat: L.skin, tag: T.armL, piv: al });
+  g.tube(up([[-0.25, 1.19, 0, 0.072, 0.076], [-0.225, 1.36, 0, 0.074, 0.08], [-0.19, 1.44, 0, 0.03, 0.05]]), 8, { ...sleeve, tag: T.armL, piv: al, dark: 0.2 });
+
+  const hy = 0.86 + y, wp: V3 = [0.245, sh, hy], X = 0.245; // no lugar de z vai a altura da mão
+  const W = (rs: Ring[], q: Look2, seg = 4) => g.tube(rs.map(r => [r[0] + X, r[1] + hy, r[2], r[3], r[4]] as Ring), seg, { ...q, tag: K.weapon === 'sword' || K.weapon === 'sling' ? T.sword : T.spear, piv: wp });
+  if (K.weapon === 'bow') { // arco na mão esquerda, corda e aljava nas costas
+    const b = { tag: T.armL, piv: al };
+    g.tube(up([[-0.23, 0.48, 0.12, 0.006, 0.006], [-0.23, 0.62, 0.22, 0.012, 0.012], [-0.23, 0.88, 0.31, 0.016, 0.016], [-0.23, 1.1, 0.27, 0.019, 0.019], [-0.23, 1.32, 0.31, 0.016, 0.016], [-0.23, 1.58, 0.22, 0.012, 0.012], [-0.23, 1.72, 0.12, 0.006, 0.006]]), 5, { col: WOOD, mat: L.wood, ...b });
+    if (lod < 2) g.tube([[-0.23, 1.12 + y, 0.02, 0.007, 0.007], [-0.23, 1.12 + y, 0.46, 0.007, 0.007], [-0.23, 1.12 + y, 0.54, 0.001, 0.001]], 4, { col: WOOD, mat: L.wood, ...b });
+    if (lod < 2) { g.tube(up([[-0.23, 0.48, 0.12, 0.003, 0.003], [-0.23, 1.72, 0.12, 0.003, 0.003]]), 3, { col: [0.85, 0.8, 0.68], mat: L.plain, ...b }); g.tube(up([[0.1, 0.95, -0.19, 0.045, 0.045], [0.17, 1.45, -0.19, 0.055, 0.055]]), 7, { col: LEATHER, mat: L.plain }); g.tube(up([[0.17, 1.45, -0.19, 0.035, 0.035], [0.185, 1.6, -0.19, 0.045, 0.045]]), 5, { col: [0.85, 0.82, 0.74], mat: L.hair }); }
+  } else if (K.weapon === 'sword') {
+    const l = K.shield === 'long' && K.body === 'bare' ? 0.8 : 0.6;
+    W([[0, 0.05, 0, 0.006, 0.027], [0, l * 0.6, 0, 0.007, 0.03], [0, l * 0.88, 0, 0.005, 0.024], [0, l + 0.05, 0, 0.001, 0.002]], { col: [0.78, 0.79, 0.8], mat: L.metal, gloss: 1 });
+    if (lod < 2) W([[0, -0.09, 0, 0.025, 0.03], [0, -0.05, 0, 0.015, 0.018], [0, 0.03, 0, 0.017, 0.02], [0, 0.05, 0, 0.022, 0.05], [0, 0.07, 0, 0.015, 0.03]], { col: WOOD, mat: L.wood }, 6);
+  } else if (K.weapon === 'sling') W([[0, -0.5, 0, 0.03, 0.03], [0, -0.42, 0, 0.012, 0.012], [0, 0, 0, 0.01, 0.01]], { col: LEATHER, mat: L.plain });
+  else { const l = K.weapon === 'spear' ? 1.55 : 0.85, b = K.weapon === 'spear' ? -0.82 : -0.5; W([[0, b, 0, 0.016, 0.016], [0, l, 0, 0.014, 0.014]], { col: WOOD, mat: L.wood }, 5); W([[0, l - 0.03, 0, 0.016, 0.016], [0, l + 0.08, 0, 0.008, 0.034], [0, l + 0.27, 0, 0.001, 0.002]], { col: [0.7, 0.71, 0.73], mat: L.metal, gloss: 0.9 }); }
+  const sq = { tag: T.armL, piv: al };
+  if (K.shield === 'scutum') { g.shield([-0.17, 0.98 + y, 0.33], 0.34, 0.6, 3.2, 0.13, 0.015, { col: TEAM, mat: L.scutum, ...sq }); if (lod < 2) g.tube(up([[-0.17, 0.8, 0.345, 0.012, 0.01], [-0.17, 0.98, 0.35, 0.055, 0.045], [-0.17, 1.16, 0.345, 0.012, 0.01]]), 7, { col: BRONZE, mat: L.metal, gloss: 0.8, ...sq }); }
+  if (K.shield === 'aspis' || K.shield === 'parma') g.shield([-0.2, 1.02 + y, 0.29], K.shield === 'parma' ? 0.37 : 0.43, K.shield === 'parma' ? 0.37 : 0.43, 2, 0, 0.1, { col: TEAM, mat: L[K.shield], gloss: 0.25, ...sq });
+  if (K.shield === 'long') { g.shield([-0.18, 0.98 + y, 0.31], 0.29, 0.6, 2.3, 0.02, 0.03, { col: TEAM, mat: L.long, ...sq }); if (lod < 2) g.tube(up([[-0.18, 0.86, 0.335, 0.03, 0.01], [-0.18, 0.98, 0.34, 0.07, 0.05], [-0.18, 1.1, 0.335, 0.03, 0.01]]), 7, { col: IRON, mat: L.metal, gloss: 0.7, ...sq }); }
+  if (K.shield === 'caetra') g.shield([-0.21, 1.08 + y, 0.28], 0.29, 0.29, 2, 0, 0.06, { col: TEAM, mat: L.caetra, ...sq });
+}
+
+function horse(g: Geo, coat: V3) {
+  const lod = g.lod, hide: Look2 = { col: coat, mat: L.horse, gloss: 0.12, tu: 2, tv: 2 }, mane: V3 = [0.16, 0.12, 0.1];
+  g.tube([[0, 1.22, -0.86, 0.07, 0.1], [0, 1.24, -0.76, 0.19, 0.22], [0, 1.2, -0.5, 0.27, 0.31], [0, 1.15, -0.1, 0.275, 0.31], [0, 1.15, 0.3, 0.265, 0.33], [0, 1.2, 0.58, 0.22, 0.32], [0, 1.24, 0.78, 0.1, 0.18]], 14, hide);
+  g.tube([[0, 1.2, 0.56, 0.17, 0.3], [0, 1.48, 0.8, 0.115, 0.21], [0, 1.76, 0.98, 0.085, 0.15], [0, 1.96, 1.05, 0.07, 0.11]], 10, hide);
+  g.tube([[0, 2.0, 1.0, 0.06, 0.08], [0, 1.95, 1.12, 0.082, 0.125], [0, 1.83, 1.27, 0.066, 0.09], [0, 1.7, 1.42, 0.048, 0.06], [0, 1.64, 1.49, 0.05, 0.055], [0, 1.62, 1.52, 0.02, 0.02]], 9, hide);
+  if (lod < 2) for (const s of [-1, 1]) g.tube([[s * 0.05, 2.02, 1.02, 0.026, 0.018], [s * 0.06, 2.08, 1.02, 0.022, 0.014], [s * 0.055, 2.17, 1.04, 0.002, 0.002]], 5, hide);
+  g.tube([[0, 1.52, 0.52, 0.025, 0.07], [0, 1.74, 0.7, 0.035, 0.1], [0, 1.95, 0.86, 0.035, 0.1], [0, 2.06, 0.99, 0.03, 0.06], [0, 2.0, 1.12, 0.02, 0.025]], 6, { col: mane, mat: L.hair });
+  g.tube([[0, 0.55, -1.12, 0.03, 0.03], [0, 0.85, -1.1, 0.06, 0.06], [0, 1.15, -1.0, 0.05, 0.055], [0, 1.32, -0.84, 0.04, 0.04]], 6, { col: mane, mat: L.hair, tag: T.cloth, piv: [0, 1.3, -0.85] });
+  g.tube([[0, 1.18, -0.42, 0.285, 0.315], [0, 1.165, 0.0, 0.29, 0.325], [0, 1.165, 0.22, 0.28, 0.335]], 12, { col: TEAM, mat: L.cloth, tu: 3 }, [-0.3, 0.3]);
+  if (lod === 0) { g.tube([[0, 1.72, 1.36, 0.058, 0.075], [0, 1.74, 1.33, 0.06, 0.08]], 8, { col: LEATHER, mat: L.plain }); for (const s of [-1, 1]) g.tube([[s * 0.05, 1.7, 1.36, 0.008, 0.008], [s * 0.13, 1.6, 0.8, 0.008, 0.008], [s * 0.1, 1.7, 0.3, 0.008, 0.008]], 3, { col: LEATHER, mat: L.plain }); }
+  for (const [x, tag, hind] of [[-0.14, T.h1, 0], [0.14, T.h2, 0], [-0.15, T.h3, 1], [0.15, T.h4, 1]] as const) {
+    const z = hind ? -0.6 : 0.56, piv: V3 = [x, 1.05, z], q = { tag, piv }, k = hind ? 1 : 0;
+    g.tube(hind ? [[x, 0.54, z - 0.13, 0.042, 0.055], [x, 0.74, z - 0.03, 0.07, 0.1], [x, 0.95, z + 0.02, 0.1, 0.16], [x * 0.8, 1.2, z, 0.1, 0.18]] : [[x, 0.54, z, 0.045, 0.05], [x, 0.74, z, 0.06, 0.075], [x, 0.95, z, 0.085, 0.12], [x * 0.8, 1.15, z, 0.08, 0.14]], 8, { ...hide, ...q });
+    g.tube([[x, 0.09, z - k * 0.1, 0.036, 0.04], [x, 0.18, z - k * 0.12, 0.032, 0.036], [x, 0.4, z - k * 0.13, 0.034, 0.04], [x, 0.56, z - k * 0.13, 0.044, 0.054]], 7, { ...hide, ...q, dark: 0.45 });
+    if (lod < 2) g.tube([[x, 0, z + 0.03 - k * 0.1, 0.055, 0.065], [x, 0.09, z - k * 0.1, 0.038, 0.042]], 7, { col: [0.2, 0.17, 0.14], mat: L.plain, ...q });
+  }
+}
+
+// lod 0: de perto; 1: meia distância; 2: longe e sombras.
+export function soldierModel(kind: string, lod: number): VertexData {
+  const g = new Geo(lod), m = mounted(kind); if (m) horse(g, kind === 'general' ? [0.86, 0.84, 0.8] : [0.6, 0.42, 0.29]);
+  man(g, LOOKS[kind], m ? 0.62 : 0, m); return g.data();
+}
+// Versão mínima: sombras e tropas muito distantes.
+export function miniModel(kind: string): VertexData {
+  const g = new Geo(2), K = LOOKS[kind], m = mounted(kind), y = m ? 0.62 : 0, piv: V3 = [0, 1.4 + y, 0];
+  if (m) {
+    const q: Look2 = { col: kind === 'general' ? [0.86, 0.84, 0.8] : [0.6, 0.42, 0.29], mat: L.horse }; g.tube([[0, 1.22, -0.84, 0.08, 0.1], [0, 1.17, -0.1, 0.27, 0.32], [0, 1.22, 0.76, 0.12, 0.2]], 8, q); g.tube([[0, 1.25, 0.6, 0.14, 0.26], [0, 1.95, 1.05, 0.08, 0.14], [0, 1.65, 1.48, 0.05, 0.06]], 6, q);
+    for (const [x, z, t] of [[-0.14, 0.56, T.h1], [0.14, 0.56, T.h2], [-0.15, -0.65, T.h3], [0.15, -0.65, T.h4]]) g.tube([[x, 0, z, 0.045, 0.045], [x, 1.05, z, 0.08, 0.1]], 6, { ...q, tag: t, piv: [x, 1.05, z] });
+  } else for (const s of [-1, 1]) g.tube([[s * 0.1, 0, 0.02, 0.05, 0.06], [s * 0.1, 0.8, 0, 0.09, 0.1]], 6, { col: K.trousers ? [0.47, 0.36, 0.24] : SKIN, mat: L.plain, tag: s < 0 ? T.legL : T.legR, piv: [s * 0.1, 0.86, 0] });
+  g.tube([[0, 0.56 + y, 0, 0.21, 0.18], [0, 1 + y, 0, 0.16, 0.13]], 8, { col: K.skirt, mat: L.cloth }); g.tube([[0, 0.95 + y, 0, 0.17, 0.14], [0, 1.32 + y, 0, 0.26, 0.15], [0, 1.47 + y, 0, 0.08, 0.08]], 8, { col: K.body === 'mail' ? IRON : K.body === 'bronze' ? BRONZE : K.body === 'bare' ? SKIN : K.body === 'linen' ? LINEN : K.skirt, mat: K.body === 'mail' ? L.mail : L.plain });
+  g.tube([[0, 1.46 + y, 0, 0.055, 0.06], [0, 1.66 + y, 0, 0.1, 0.115], [0, 1.85 + y, 0, 0.02, 0.02]], 8, { col: K.helm === 'cap' ? LEATHER : K.helm ? BRONZE : K.hair ?? SKIN, mat: L.plain, tag: T.head, piv });
+  const sq = { tag: T.armL, piv: [-0.225, 1.4 + y, 0] as V3 }, mat = K.shield ? L[K.shield] : 0; if (K.shield) { const big = K.shield === 'scutum' || K.shield === 'long', r = K.shield === 'caetra' ? 0.29 : 0.41; g.shield([-0.18, (big ? 0.98 : 1.03) + y, 0.31], big ? 0.32 : r, big ? 0.6 : r, 2.4, big ? 0.08 : 0, 0.03, { col: TEAM, mat, ...sq }); }
+  if (K.weapon === 'spear') g.tube([[0.245, 0.04 + y, 0, 0.018, 0.018], [0.245, 2.6 + y, 0, 0.016, 0.016]], 5, { col: WOOD, mat: L.wood, tag: T.spear, piv: [0.245, 1.4 + y, 0.86 + y] });
+  return g.data();
+}
+export function standardModel(): VertexData {
+  const g = new Geo();
+  g.tube([[0, 0, 0, 0.032, 0.032], [0, 3.7, 0, 0.024, 0.024]], 6, { col: WOOD, mat: L.wood }); g.box(0.86, 0.045, 0.045, [0, 3.45, 0.04], { col: WOOD, mat: L.wood });
+  g.tube([[0, 3.7, 0, 0.03, 0.03], [0, 3.76, 0, 0.09, 0.09], [0, 3.8, 0, 0.03, 0.03], [0, 3.92, 0, 0.055, 0.03], [0, 4.06, 0, 0.002, 0.002]], 8, { col: BRONZE, mat: L.metal, gloss: 0.9 });
+  const c = { tag: T.cloth, piv: [0, 3.45, 0] as V3 }; g.quad([-0.38, 2.6, 0.05], [0.38, 2.6, 0.05], [0.38, 3.43, 0.05], [-0.38, 3.43, 0.05], { col: TEAM, mat: L.cloth, ...c }); for (const f of [0.056, 0.044]) g.quad([-0.38, 2.6, f], [0.38, 2.6, f], [0.38, 2.68, f], [-0.38, 2.68, f], { col: BRONZE, mat: L.cloth, ...c });
+  return g.data();
+}
+export function dartModel(): VertexData { const g = new Geo(); g.tube([[0, 0, -0.6, 0.014, 0.014], [0, 0, 0.55, 0.013, 0.013]], 4, { col: WOOD, mat: L.wood }); g.tube([[0, 0, 0.55, 0.012, 0.012], [0, 0, 0.62, 0.03, 0.01], [0, 0, 0.85, 0.001, 0.001]], 4, { col: IRON, mat: L.metal, gloss: 0.8 }); return g.data(); }
+export function arrowModel(): VertexData { const g = new Geo(); g.tube([[0, 0, -0.4, 0.009, 0.009], [0, 0, 0.4, 0.008, 0.008]], 4, { col: WOOD, mat: L.wood }); g.tube([[0, 0, -0.42, 0.003, 0.03], [0, 0, -0.27, 0.003, 0.02]], 4, { col: [0.88, 0.85, 0.78], mat: L.plain }); g.tube([[0, 0, 0.4, 0.016, 0.008], [0, 0, 0.5, 0.001, 0.001]], 4, { col: IRON, mat: L.metal, gloss: 0.7 }); return g.data(); }
+export function stoneModel(): VertexData { const g = new Geo(); g.tube([[0, -0.05, 0, 0.004, 0.004], [0, 0, 0, 0.05, 0.05], [0, 0.05, 0, 0.004, 0.004]], 6, { col: [0.5, 0.47, 0.42], mat: L.plain }); return g.data(); }
+export function rockModel(): VertexData {
+  const g = new Geo(), q: Look2 = { col: [0.56, 0.52, 0.45], mat: L.plain };
+  g.tube([[0, -0.2, 0, 0.75, 0.6], [0.06, 0.15, 0, 0.8, 0.62], [0.12, 0.42, 0.05, 0.5, 0.4], [0.1, 0.52, 0.05, 0.05, 0.05]], 7, q); g.tube([[0.9, -0.1, 0.3, 0.4, 0.42], [0.9, 0.18, 0.3, 0.32, 0.36], [0.88, 0.3, 0.32, 0.04, 0.04]], 6, q); return g.data();
+}
+export function houseModel(): VertexData {
+  const g = new Geo(), wall: Look2 = { col: [0.86, 0.78, 0.64], mat: L.plain, tu: 3, tv: 2 }, roof: Look2 = { col: [0.68, 0.36, 0.23], mat: L.tile, tu: 4, tv: 2 };
+  const house = (x: number, z: number, w: number, d: number, h: number) => {
+    g.box(w, h + 2, d, [x, h / 2 - 1, z], wall); const e = 0.6, t = h + d * 0.24, n1 = norm([0, 1, -0.5]), n2 = norm([0, 1, 0.5]);
+    g.quad([x - w / 2 - e, h - 0.15, z - d / 2 - e], [x + w / 2 + e, h - 0.15, z - d / 2 - e], [x + w / 2 + e, t, z], [x - w / 2 - e, t, z], roof, false, n1); g.quad([x - w / 2 - e, h - 0.15, z + d / 2 + e], [x + w / 2 + e, h - 0.15, z + d / 2 + e], [x + w / 2 + e, t, z], [x - w / 2 - e, t, z], roof, false, n2);
+    for (const s of [-1, 1]) g.quad([x + (s * w) / 2, h, z - d / 2], [x + (s * w) / 2, h, z + d / 2], [x + (s * w) / 2, t, z], [x + (s * w) / 2, t, z], wall);
+    for (let i = -1; i <= 1; i++) g.box(i ? 0.8 : 1.2, i ? 0.9 : 2.1, 0.12, [x + (i * w) / 3.2, i ? h * 0.6 : 1, z - d / 2 - 0.03], { col: [0.2, 0.14, 0.1], mat: L.wood });
+  };
+  house(0, 0, 14, 8, 4.2); house(-11, 6, 7, 6, 3); house(9, 9, 8, 5, 2.8); for (const [x, z, w, d] of [[0, -11, 34, 0.5], [-17, 2, 0.5, 26], [17, 2, 0.5, 26]]) g.box(w, 3, d, [x, 0, z], { col: [0.62, 0.56, 0.46], mat: L.plain, tu: 4 });
+  return g.data();
+}
+
+// ---------- Vegetação: tronco e recortes de folhagem ----------
+let r = 1; const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+export interface Tree { trunk: VertexData; leaves: VertexData }
+class Leaves {
+  p: number[] = []; n: number[] = []; m: number[] = []; i: number[] = [];
+  card(at: V3, s: number, layer: number, mid: V3, shade: number, flat = 0) {
+    const a = rnd() * 6.283, e = flat ? (rnd() - 0.5) * 0.9 : (rnd() - 0.5) * 2.4, u: V3 = [Math.cos(a), 0, -Math.sin(a)], v: V3 = flat ? [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)] : [Math.sin(a) * Math.sin(e), Math.cos(e), Math.cos(a) * Math.sin(e)], k = this.p.length / 3;
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const q: V3 = [at[0] + (u[0] * x + v[0] * y) * s, at[1] + (u[1] * x + v[1] * y) * s, at[2] + (u[2] * x + v[2] * y) * s]; this.p.push(...q); this.n.push(...norm(sub(q, mid))); this.m.push(layer, x * 0.5 + 0.5, y * 0.5 + 0.5, shade); }
+    this.i.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  }
+  blob(c: V3, rx: number, ry: number, rz: number, count: number, s: number, layer: number, flat = 0) {
+    for (let k = 0; k < count; k++) { const y = 1 - (2 * (k + 0.5)) / count, a = k * 2.399, q = Math.sqrt(1 - y * y), d = 0.72 + rnd() * 0.32; this.card([c[0] + Math.cos(a) * q * rx * d, c[1] + y * ry * d, c[2] + Math.sin(a) * q * rz * d], s * (0.8 + rnd() * 0.4), layer, [c[0], c[1] - ry * 0.5, c[2]], 0.55 + 0.45 * (y * 0.5 + 0.5), flat); }
+  }
+  data() { const v = new VertexData(); v.positions = this.p; v.normals = this.n; v.tangents = this.m; v.indices = this.i; return v; }
+}
+export function treeModel(kind: number, simple: boolean): Tree {
+  r = 97 + kind; const g = new Geo(simple ? 2 : 0), f = new Leaves(), bark: Look2 = { col: kind === 2 ? [0.5, 0.45, 0.38] : [0.45, 0.33, 0.24], mat: L.hair, tv: 3 }, k = simple ? 0.4 : 1, z = simple ? 1.5 : 1;
+  if (kind === 0) { // pinheiro-manso
+    g.tube([[0, -0.4, 0, 0.36, 0.36], [0.1, 2, 0, 0.24, 0.24], [0.3, 5, 0.1, 0.19, 0.19], [0.3, 6.6, 0.1, 0.12, 0.12]], 8, bark);
+    if (!simple) for (let i = 0; i < 5; i++) { const a = i * 1.26; g.tube([[0.25, 4.7 + i * 0.12, 0.1, 0.1, 0.1], [0.25 + Math.cos(a) * 1.9, 6.3, 0.1 + Math.sin(a) * 1.9, 0.04, 0.04]], 5, bark); }
+    f.blob([0.3, 7.1, 0.1], 3.2, 0.95, 3.1, 70 * k, 0.95 * z, LEAF.pine, 1); f.blob([0.3, 7, 0.1], 1.8, 0.7, 1.8, 24 * k, 1 * z, LEAF.pine, 1);
+  } else if (kind === 1) { // cipreste
+    g.tube([[0, -0.4, 0, 0.2, 0.2], [0, 1.6, 0, 0.13, 0.13]], 6, bark); const n = Math.round(80 * k);
+    for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, y = 0.7 + t * 8.3, w = 0.78 * Math.sin(Math.min(1, t * 3 + 0.35) * 1.57) * Math.pow(1 - t, 0.55) + 0.04, a = i * 2.399; f.card([Math.cos(a) * w, y, Math.sin(a) * w], (0.55 - t * 0.2) * z, LEAF.cypress, [0, y - 0.4, 0], 0.6 + t * 0.4); }
+  } else if (kind === 2) { // oliveira
+    g.tube([[0, -0.3, 0, 0.42, 0.36], [0.1, 0.7, 0, 0.28, 0.24], [0.35, 1.6, 0.1, 0.18, 0.18], [0.7, 2.7, 0.2, 0.08, 0.08]], 8, bark); if (!simple) g.tube([[0.05, 0.9, 0, 0.18, 0.18], [-0.5, 2, -0.2, 0.12, 0.12], [-1, 2.9, -0.4, 0.05, 0.05]], 6, bark);
+    f.blob([0.8, 3.2, 0.2], 1.5, 1.1, 1.5, 34 * k, 0.72 * z, LEAF.olive); f.blob([-0.9, 3.1, -0.4], 1.4, 1, 1.4, 32 * k, 0.72 * z, LEAF.olive);
+  } else if (kind === 3) { // carvalho
+    g.tube([[0, -0.4, 0, 0.5, 0.5], [0, 1.2, 0, 0.32, 0.32], [0.1, 3.4, 0, 0.24, 0.24], [0.2, 5.4, 0, 0.08, 0.08]], 8, bark);
+    f.blob([0, 5.2, 0], 2.8, 2.1, 2.8, 62 * k, 1.05 * z, LEAF.oak); f.blob([1.7, 4.2, 0.8], 1.6, 1.2, 1.6, 22 * k, 0.9 * z, LEAF.oak); f.blob([-1.7, 4.4, -0.7], 1.6, 1.2, 1.6, 22 * k, 0.9 * z, LEAF.oak);
+  } else { g.tube([[0, -0.2, 0, 0.06, 0.06], [0, 0.5, 0, 0.03, 0.03]], 4, bark); f.blob([0, 0.55, 0], 0.9, 0.6, 0.9, 20 * k, 0.45 * z, LEAF.olive + (kind & 1)); } // arbusto
+  return { trunk: g.data(), leaves: f.data() };
+}
+export function grassModel(layer: number): VertexData {
+  const f = new Leaves(); r = 5; for (let k = 0; k < 3; k++) { const a = k * 1.047 + 0.3, c = Math.cos(a) * 0.5, s = Math.sin(a) * 0.5, b = f.p.length / 3; for (const [x, y] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { f.p.push(c * x * 0.8, y * 0.44, s * x * 0.8); f.n.push(0, 1, 0); f.m.push(layer, x * 0.5 + 0.5, y, 0.5 + y * 0.5); } f.i.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  return f.data();
+}

@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$(git config user.email)" in
+  *@users.noreply.github.com) ;;
+  *) echo "Commit recusado: use o e-mail anônimo do GitHub neste repositório."; exit 1 ;;
+esac
+exec node tools/privacidade.mjs

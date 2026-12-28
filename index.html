@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Imperator: protótipo de batalha</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+<canvas id="view"></canvas>
+<canvas id="over"></canvas>
+<div id="drag"></div>
+<header id="top">
+  <div class="force rome"><b>Roma</b><span id="menA"></span><i><u id="barA"></u></i></div>
+  <div id="clock">0:00</div>
+  <div class="force pun"><b>Cartago</b><span id="menB"></span><i><u id="barB"></u></i></div>
+</header>
+<div id="perf"></div>
+<div id="log" aria-live="polite"></div>
+<div id="info" hidden></div>
+<canvas id="map" width="200" height="156"></canvas>
+<div id="tip" hidden></div>
+<div id="cursor" hidden></div>
+<nav id="cam"><button data-spin="-1" title="Girar a câmera">⟲</button><button data-spin="1" title="Girar a câmera">⟳</button><button id="full" title="Tela cheia ou janela">⛶</button></nav>
+<nav id="time">
+  <button data-speed="0" title="Pausar (Espaço)">❚❚</button><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
+</nav>
+<div id="dock"><section id="orders"></section><footer id="cards"></footer></div>
+<div id="modal"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

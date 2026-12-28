@@ -1,0 +1,27 @@
+# Gerado pela instalação e pela montagem
+node_modules/
+dist/
+*.log
+*.local
+
+# Material de terceiros, usado só como referência
+modelos imagem/
+*.pdf
+
+# Capturas de teste, gravações e cópias de segurança
+medidas/
+copia-antes-visual/
+*.mp4
+*.mkv
+*.webm
+*.mov
+*.avi
+
+# Configuração e notas locais
+.claude/
+.vscode/
+.idea/
+.env*
+Thumbs.db
+desktop.ini
+.DS_Store
