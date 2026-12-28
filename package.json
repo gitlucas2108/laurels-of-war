@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4180",
-    "test": "vitest run --dir tests",
+    "test": "vitest run --dir tests --testTimeout=60000",
+    "test:regras": "vitest run --dir tests --testTimeout=60000 sim.test",
+    "test:batalhas": "vitest run --dir tests batalhas",
+    "privacidade": "node tools/privacidade.mjs --commits",
     "medir": "node tools/medir.mjs"
   },
   "dependencies": {

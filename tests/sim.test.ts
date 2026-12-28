@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { Commander } from '../src/sim/ai';
 import { Sim, type Order } from '../src/sim/sim';
 
 const setup = (seed = 3, scale = 100) => ({ scale, seed, instant: true, player: 0 as const });
@@ -82,24 +81,4 @@ describe('regras de batalha', () => {
   it('carga de cavalaria derruba soldados, que se levantam', () => {
     let most = 0; const s = duel('equites', 'velites', q => { q.units[1].skirmish = false; q.give(q.units[0], atk(1)); }, 0); for (let i = 0; i < 400; i++) { s.step(); most = Math.max(most, s.units[1].members.filter(m => s.st[m] === 9).length); } console.log('derrubados ao mesmo tempo:', most); expect(most).toBeGreaterThan(2);
   });
-});
-
-describe('batalha completa', () => {
-  it('termina, sem posições inválidas, em ritmo razoável', () => {
-    const wins = [0, 0];
-    for (const seed of [1, 2, 3, 4, 5, 6]) {
-      const s = new Sim({ ...setup(seed, 120), instant: false }), a = new Commander(s, 0), b = new Commander(s, 1);
-      s.started = true; let worst = 0, first = 0; const t0 = performance.now();
-      while (!s.over && s.time < 1500) {
-        const t = performance.now(); s.step(); if (s.tick % 20 === 0) { a.think(); b.think(); }
-        worst = Math.max(worst, performance.now() - t);
-        if (!first && s.units.some(u => u.engaged > 0)) first = s.time;
-      }
-      const left = [0, 1].map(k => s.units.filter(u => u.side === k).reduce((q, u) => q + u.members.length, 0));
-      console.log(`semente ${seed}: planos ${a.plan}/${b.plan}, contato ${first.toFixed(0)}s, fim ${s.time.toFixed(0)}s, vencedor ${s.over?.winner}, restam ${left}, homens ${s.n}, média ${((performance.now() - t0) / s.tick).toFixed(2)}ms, pior ${worst.toFixed(1)}ms`);
-      expect(s.over).not.toBeNull(); expect(s.px.every(Number.isFinite)).toBe(true);
-      wins[s.over!.winner]++;
-    }
-    console.log('vitórias', wins);
-  }, 240000);
 });

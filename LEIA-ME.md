@@ -1,6 +1,6 @@
 # Imperator: protótipo de batalha
 
-Jogo original de estratégia na Antiguidade. Código, modelos, cenário, regras e valores são próprios; nenhum arquivo de outro jogo é usado.
+Jogo original de estratégia, ambientado na Antiguidade, com código e arte próprios. O motor gráfico é o [Babylon.js](https://www.babylonjs.com/), de código aberto, com [licença Apache 2.0](public/licencas/babylonjs.txt).
 
 - **Jogar:** dois cliques em `JOGAR.cmd`.
 - **Desenvolver:** `npm run dev -- --port 5178 --host 127.0.0.1`
@@ -14,6 +14,5 @@ Jogo original de estratégia na Antiguidade. Código, modelos, cenário, regras 
 | `src/render` | Modelos gerados por código, luz, sombras e câmera |
 | `src/main.ts` | Comandos e painéis |
 | `tests` | Testes das regras e batalhas completas |
-| `copia-antes-visual` | Cópia do código antes da troca do visual, em 27/12/2026 |
 
 **Conferir mouse e imagens:** com o servidor na porta 5178, `node tests/mouse.check.mjs` e `node tools/foto.mjs`.
