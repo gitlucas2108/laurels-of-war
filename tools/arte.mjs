@@ -14,7 +14,7 @@ try {
   const cam = (x, z, d, pi, y) => js(`const v=__game.view;v.dist=${d};v.pitch=${pi};v.yaw=${y};v.target.set(${x},0,${z});return 1`);
   const shot = async n => { await wait(700); writeFileSync(join(out, n + '.jpg'), Buffer.from((await call('Page.captureScreenshot', { format: 'jpeg', quality: 88 })).result.data, 'base64')); };
   const U = await js('return __game.snap().units.map(u=>({t:u.type,x:u.ax??u.x,z:u.az??u.z,h:u.h}))'), seen = new Set();
-  for (const u of U) { if (seen.has(u.t) || !('t-' + u.t).includes(only.startsWith('t-') ? only : 't-') || (only && !only.startsWith('t-'))) continue; seen.add(u.t); await cam(u.x, u.z, 8.5, 0.13, u.h + Math.PI + 0.35); await shot('t-' + u.t); }
+  for (const u of U) { if (seen.has(u.t) || !('t-' + u.t).includes(only.startsWith('t-') ? only : 't-') || (only && !only.startsWith('t-'))) continue; seen.add(u.t); await cam(u.x, u.z, 8.5, 0.13, u.h + Math.PI + 0.35); await shot('t-' + u.t); if (process.argv[5]) { await cam(u.x, u.z, 4.2, 0.1, u.h + Math.PI + 0.8); await shot('z-' + u.t); await cam(u.x, u.z, 5, 0.25, u.h + 0.6); await shot('y-' + u.t); } }
   if (!only || only === 'cena') { const h = U.find(u => u.t === 'hastati'); await cam(h.x + 10, h.z, 26, 0.2, 0.5); await shot('c-perto'); await cam(0, -120, 60, 0.24, -0.35); await shot('c-medio'); await cam(0, -60, 150, 0.5, 0); await shot('c-longe'); await cam(-60, -80, 45, 0.12, 2.6); await shot('c-horizonte'); await cam(120, 40, 70, 0.3, 1.3); await shot('c-lama'); }
   console.log('erros:', log.length ? log.slice(0, 3).join('\n') : 'nenhum'); ws.close();
 } finally { p.kill(); }
