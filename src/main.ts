@@ -13,7 +13,7 @@ const cmd = (c: Command) => post({ m: 'cmd', cmd: c });
 
 const params = new URLSearchParams(location.search);
 let snap: Snapshot | null = null, scale = Number(params.get('homens')) || 120, instant = true, speed = 1, paused = false, playing = false, full = true, confine = true, edgeTurn = true, scenario: 'campo' | 'aldeia' = params.get('cena') === 'aldeia' ? 'aldeia' : 'campo';
-let rigor = Number(params.get('nivel') ?? 1) as Level;
+let rigor = (['0', '1', '2'].includes(params.get('nivel') ?? '') ? Number(params.get('nivel')) : 1) as Level; // valor fora da lista vira Normal
 // Última linha em que o jogador pode posicionar as tropas antes da batalha.
 const LIMIT = -50;
 const village = () => !!snap?.village, foeName = () => (village() ? 'Lígures' : 'Cartago');
