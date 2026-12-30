@@ -1,4 +1,4 @@
-import type { Order, Sim, Unit } from './sim';
+import type { Level, Order, Sim, Unit } from './sim';
 import { height, PLAZA } from './terrain';
 
 export type Plan = 'cerco' | 'frontal' | 'altura' | 'praca';
@@ -11,8 +11,9 @@ export class Commander {
   private f: number;
   private ax = 0; private az = 0;
   private hill: { x: number; z: number } | null = null;
+  private next = 0; private ready = new Map<number, number>(); // demora para decidir, conforme a dificuldade
 
-  constructor(private sim: Sim, private side: 0 | 1, plan?: Plan) {
+  constructor(private sim: Sim, private side: 0 | 1, plan?: Plan, private level: Level = 2) {
     this.f = side ? -1 : 1;
     const r = sim.rnd(); this.plan = plan ?? (sim.village && side ? 'praca' : r < 0.45 ? 'cerco' : r < 0.75 ? 'frontal' : 'altura');
     const mine = this.mine(); this.az = mine.reduce((a, u) => a + u.z, 0) / mine.length;
@@ -34,7 +35,8 @@ export class Commander {
   private dist(a: Unit, b: Unit) { return Math.hypot(a.cx - b.cx, a.cz - b.cz); }
 
   think() {
-    const s = this.sim, mine = this.mine(); if (!mine.length || s.over) return;
+    const s = this.sim, mine = this.mine(); if (!mine.length || s.over || s.time < this.next) return;
+    if (this.level < 2) this.next = s.time + (this.level ? 2.5 : 4);
     const enemies = s.units.filter(v => v.side !== this.side && !v.gone && !v.routing && v.members.length > 0); if (!enemies.length) return;
     const line = mine.filter(u => u.def.kind === 'heavy' || u.def.kind === 'spear');
     let gap = 1e9; for (const u of line) for (const v of enemies) gap = Math.min(gap, this.dist(u, v));
@@ -67,7 +69,7 @@ export class Commander {
       if (u.def.kind === 'horse_archer') { if (u.ammo > 0) this.harass(u); else this.cavalry(u, taken); continue; }
       if (u.def.kind === 'cavalry') { this.cavalry(u, taken); continue; }
       if (u.engaged > 0) {
-        if (u.morale < 30 && !u.pending.length && u.order.t !== 'back' && u.def.discipline > 0.6) s.relieve(u);
+        if (this.level === 2 && u.morale < 30 && !u.pending.length && u.order.t !== 'back' && u.def.discipline > 0.6) s.relieve(u);
         continue;
       }
       if (!this.foes(u).length) { this.search(u, enemies); continue; }
@@ -139,6 +141,7 @@ export class Commander {
 
   private cavalry(u: Unit, taken: Map<number, number>) {
     if (u.engaged > 0) {
+      if (this.level < 2) return; // não sabe sair da luta para repetir a carga
       // Presa em combate parado contra infantaria: sai e prepara nova carga.
       const e = this.sim.units[u.lastEnemy];
       if (e && !this.sim.mounted(e.def) && !e.routing && u.chargeT <= 0 && u.fatigue < 75 && !u.pending.length)
@@ -158,6 +161,11 @@ export class Commander {
     }
     if (!best) { const r = foes.find(v => v.routing); if (r) this.order(u, { t: 'attack', target: r.id, run: true }); return; }
     if (!best.engaged && best.def.kind !== 'light') return;
+    // Fora do nível difícil, leva um tempo para perceber a brecha; no fácil, nem contorna.
+    if (this.level < 2) {
+      const at = this.ready.get(u.id) ?? this.ready.set(u.id, this.sim.time + (this.level ? 25 : 45)).get(u.id)!; if (this.sim.time < at) return;
+      if (!this.level) { this.order(u, { t: 'attack', target: best.id, run: true }); return; }
+    }
     const bx = best.cx - Math.sin(best.h) * 55, bz = best.cz - Math.cos(best.h) * 55;
     const behind = (u.cx - best.cx) * Math.sin(best.h) + (u.cz - best.cz) * Math.cos(best.h) < -8;
     if (behind || best.def.kind === 'light') this.order(u, { t: 'attack', target: best.id, run: true });
