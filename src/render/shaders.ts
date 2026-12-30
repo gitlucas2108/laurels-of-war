@@ -9,22 +9,22 @@ uniform vec3 sun; uniform vec3 cam; uniform vec3 fogCol; uniform float time;
 const NOISE = `
 float h2(vec2 p){ p = fract(p*vec2(0.1031,0.1030)); p += dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x*7.13); }
 float ns(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
-float dryness(vec2 q){ return smoothstep(0.36,0.62, ns(q*0.018+3.0)*0.55+ns(q*0.05)*0.35+ns(q*0.21)*0.12); }
+float dryness(vec2 q){ return smoothstep(0.33,0.74, ns(q*0.018+3.0)*0.55+ns(q*0.05)*0.35+ns(q*0.21)*0.12); }
 float roadAt(float x){ return -46.0 + 46.0*sin(x*0.007) + 14.0*sin(x*0.021); }
 `;
 const LIGHT = `
-vec3 ambient(vec3 n){ return mix(vec3(0.26,0.215,0.155), vec3(0.42,0.54,0.74), n.y*0.5+0.5); }
+vec3 ambient(vec3 n){ return mix(vec3(0.40,0.33,0.25), vec3(0.47,0.56,0.72), n.y*0.5+0.5); }
 vec3 lit(vec3 base, vec3 n, float shade, float ao){
   float d = max(dot(n, -sun), 0.0);
-  return base * (ambient(n)*0.78*ao + vec3(2.3,1.95,1.45)*d*shade*mix(0.6,1.0,ao));
+  return base * (ambient(n)*0.78*ao + vec3(2.45,1.98,1.38)*d*shade*mix(0.6,1.0,ao));
 }
 vec3 finish(vec3 c, vec3 ray, float dist){
-  float f = 1.0 - exp(-pow(dist*0.00058, 1.35));
+  float f = 1.0 - exp(-pow(dist*0.00046, 1.45));
   vec3 fc = fogCol + vec3(0.42,0.25,0.06)*pow(max(dot(ray,-sun),0.0),5.0);
   c = mix(c, fc, clamp(f,0.0,1.0)) * 1.12;
   c = (c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14);
   c = pow(clamp(c,0.0,1.0), vec3(1.0/2.2));
-  float l = dot(c, vec3(0.3,0.59,0.11)); return clamp(mix(vec3(l), c, 0.94), 0.0, 1.0);
+  float l = dot(c, vec3(0.3,0.59,0.11)); c = mix(vec3(l), c, 0.9); c += (vec3(0.02,0.008,-0.012)*l + vec3(-0.012,0.0,0.018)*(1.0-l)); return clamp(c, 0.0, 1.0);
 }
 float cloud(vec2 p){ vec2 q = p*0.0075 + vec2(time*0.012, time*0.006);
   float v = sin(q.x*1.7+sin(q.y*1.3))*sin(q.y*1.9+sin(q.x*0.9)*1.4); return 0.66 + 0.34*smoothstep(-0.35,0.25,v); }
@@ -95,8 +95,14 @@ ${LIGHT}
 void main(){
   float d = distance(cam, vP);
   if(shadow > 0.5){ gl_FragColor = vec4(0.035,0.035,0.06, 0.55*(1.0-smoothstep(420.0,760.0,d))); return; }
-  float mat = floor(vM.x+0.5); vec4 tx = texture(gear, vec3(vM.yz, mat)); vec3 tint = mix(vC.rgb, vC.rgb*vT.rgb, vC.a);
-  float s1 = fract(vS.x*17.3), s2 = fract(vS.x*31.7);
+  float mat = floor(vM.x+0.5), s1 = fract(vS.x*17.3), s2 = fract(vS.x*31.7);
+  if(mat > 8.5 && mat < 9.5 && s2 > 0.5) mat = 19.0; // dois emblemas no mesmo exército
+  vec4 tx = texture(gear, vec3(vM.yz, mat)); vec3 tint = mix(vC.rgb, vC.rgb*vT.rgb, vC.a);
+  // Lã desbotada em graus diferentes; bronze mais novo ou mais velho; cabelos variados.
+  if(mat > 0.5 && mat < 1.5) tint = mix(tint, vec3(dot(tint,vec3(0.4)))*vec3(1.25,1.0,0.82), s1*0.35);
+  if(mat > 6.5 && mat < 7.5) tint *= mix(vec3(0.72,0.66,0.6), vec3(1.08,1.05,1.0), s2);
+  if(mat > 1.5 && mat < 2.5) tint *= 0.8;
+  if(mat > 13.5 && mat < 14.5 && vC.a < 0.5) tint *= 0.7+0.6*s1;
   if(mat > 12.5 && mat < 13.5){ vec3 coat = s1 < 0.35 ? vec3(1.0) : s1 < 0.6 ? vec3(0.62,0.52,0.5) : s1 < 0.82 ? vec3(1.18,1.02,0.82) : vec3(0.36,0.32,0.34); tint *= vC.r > 0.7 ? vec3(0.94+0.1*s1) : coat; }
   if(mat > 4.5 && mat < 6.5 && vC.a < 0.5){ vec3 k = mix(vec3(0.74,0.68,0.64), vec3(1.08,1.04,1.0), s2); tint *= k; tx.rgb *= mix(k, vec3(1.0), tx.a); }
   vec3 base = pow(tx.rgb * mix(vec3(1.0), tint, tx.a), vec3(2.2)) * (0.86+0.28*s1);
@@ -134,7 +140,7 @@ void main(){
   float d = distance(cam,vP); vec4 tx = texture(leaf, vec3(vM.yz, floor(vM.x+0.5))); if(tx.a < mix(0.42,0.24,smoothstep(20.0,260.0,d))) discard;
   if(shadow > 0.5){ gl_FragColor = vec4(0.035,0.035,0.06, 0.52*(1.0-smoothstep(600.0,1000.0,d))); return; }
   vec3 base = pow(tx.rgb, vec3(2.2))*(0.75+0.5*vK.y), v = normalize(cam-vP), n = normalize(vN); float sh = cloud(vP.xz), back = pow(max(dot(-v,-sun),0.0),3.0);
-  if(vK.x > 0.5){ base *= mix(vec3(0.44,0.52,0.36), vec3(0.72,0.64,0.55), vK.z); vec3 c = lit(base, vec3(0.0,1.0,0.0), sh, 0.5+0.5*vM.w); c += base*vec3(1.3,1.1,0.6)*back*sh*vM.w; gl_FragColor = vec4(finish(c,-v,d),1.0); return; }
+  if(vK.x > 0.5){ base *= mix(vec3(0.50,0.56,0.44), vec3(0.72,0.66,0.60), vK.z); if(vK.y > 0.965 && vM.w > 0.8) base = mix(base, vec3(0.62,0.07,0.03), 0.75); vec3 c = lit(base, vec3(0.0,1.0,0.0), sh, 0.5+0.5*vM.w); c += base*vec3(1.3,1.1,0.6)*back*sh*vM.w; gl_FragColor = vec4(finish(c,-v,d),1.0); return; }
   vec3 c = base*(ambient(n)*0.8 + vec3(2.5,2.1,1.5)*(max(dot(n,-sun),0.0)*0.85+0.1)*sh)*mix(0.35,1.0,vM.w*vM.w); c += base*vec3(1.6,1.6,0.6)*back*sh*0.8;
   gl_FragColor = vec4(finish(c,-v,d),1.0);
 }`;
@@ -157,17 +163,19 @@ void main(){
   sp.r = mix(sp.r, 0.55, far > 0.5 ? 1.0-smoothstep(0.0,220.0,max(abs(q.x)-640.0,abs(q.y)-540.0)) : smoothstep(-120.0,0.0,max(abs(q.x)-660.0,abs(q.y)-560.0)));
   vec3 c = vec3(0.0); float fine = 0.5;
   { vec3 G = sp.r < 0.97 ? soilAt(q,0.0) : vec3(0.3), D = sp.r > 0.03 ? soilAt(q+13.0,1.0) : vec3(0.3); fine = clamp(lum(mix(G,D,sp.r))*1.5,0.0,1.0);
-    c = mix(G*vec3(0.86,0.86,0.80), D*vec3(0.88,0.86,0.88), smoothstep(0.2,0.8,sp.r+(lum(D)-lum(G)-0.12)*1.3)); }
+    c = mix(G*vec3(0.80,0.88,0.90), D*vec3(0.84,0.85,0.95), smoothstep(0.1,0.95,sp.r+(lum(D)-lum(G)-0.12)*1.1)); }
   if(sp.g > 0.01) c = mix(c, soilAt(q+31.0,2.0), smoothstep(0.25,0.7,sp.g+(fine-0.5)*0.4));
   if(sp.b > 0.01) c = mix(c, soilAt(q+57.0,3.0), smoothstep(0.2,0.75,sp.b+(fine-0.5)*0.5));
-  if(sp.a > 0.01) c = mix(c, soilAt(q+31.0,2.0)*vec3(0.62,0.60,0.60), smoothstep(0.25,0.7,sp.a+(fine-0.5)*0.4));
+  if(sp.a > 0.01) c = mix(c, soilAt(q+31.0,2.0)*vec3(0.56,0.58,0.62), smoothstep(0.12,0.9,sp.a+(fine-0.5)*0.7));
   float steep = smoothstep(0.90,0.76,n.y+(fine-0.5)*0.1); if(steep > 0.01) c = mix(c, soilAt(q+5.0,4.0), steep);
   c = pow(c, vec3(2.2));
   // Lavouras ao redor do campo de batalha.
   float farm = smoothstep(0.0,40.0,max(abs(q.x)-470.0,abs(q.y)-370.0))*smoothstep(0.93,0.97,n.y);
   if(farm > 0.01){ vec2 r = mat2(0.94,0.34,-0.34,0.94)*q/vec2(96.0,62.0), e = abs(fract(r)-0.5)*2.0; float k = h2(floor(r)+17.0); farm *= step(k,0.62)*(1.0-smoothstep(900.0,1500.0,length(q)));
     vec3 crop = k < 0.2 ? vec3(0.27,0.195,0.085) : k < 0.42 ? vec3(0.085,0.115,0.035) : vec3(0.15,0.10,0.062); crop *= 0.85+0.25*sin(r.x*230.0)*(1.0-smoothstep(60.0,260.0,d)); c = mix(c, mix(vec3(0.04,0.055,0.02), crop, step(max(e.x,e.y),0.95)), farm*0.85); }
-  c *= 0.55+0.45*big;
+  // Manchas largas de tom, para o campo não parecer liso; vêm prontas em cada vértice.
+  c *= mix(vec3(0.80,0.84,0.86), vec3(1.16,1.08,0.96), vC.a);
+  c *= 0.6+0.4*big;
   float h = lum(c), wet = sp.a*smoothstep(0.55,0.35,fine)*0.8; n = normalize(n + vec3(dFdx(h),0.0,dFdy(h))*(-1.6)*(1.0-smoothstep(20.0,90.0,d)));
   vec3 v = normalize(cam-vP); vec3 o = lit(c, n, cloud(q), 1.0);
   o += vec3(0.9,0.95,1.0)*(pow(max(dot(n,normalize(v-sun)),0.0),60.0)*0.5+pow(1.0-max(dot(n,v),0.0),4.0)*0.08)*wet;

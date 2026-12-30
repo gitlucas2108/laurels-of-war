@@ -7,6 +7,17 @@ export const FORESTS: Zone[] = [
   { x: -300, z: 60, r: 72 }, { x: -355, z: -30, r: 50 },
   { x: 285, z: -110, r: 58 }, { x: 330, z: 150, r: 66 },
 ];
+// Aldeia fictícia da batalha de assalto: a praça e os cercados com cabanas ao redor.
+export const PLAZA: Zone = { x: 0, z: 150, r: 24 };
+export const YARDS: Zone[] = [
+  { x: -46, z: 112, r: 18 }, { x: 47, z: 113, r: 18 }, { x: -60, z: 162, r: 17 },
+  { x: 61, z: 160, r: 17 }, { x: -25, z: 204, r: 15 }, { x: 29, z: 206, r: 15 },
+];
+// Tira um ponto de dentro dos cercados, com uma folga.
+export function clearOf(x: number, z: number, gap = 0): { x: number; z: number } {
+  for (const y of YARDS) { const dx = x - y.x, dz = z - y.z, d = Math.hypot(dx, dz); if (d < y.r + gap) { const k = (y.r + gap) / (d || 1); return { x: y.x + (d ? dx : 1) * k, z: y.z + dz * k }; } }
+  return { x, z };
+}
 export const MUD: Zone[] = [{ x: 60, z: 25, r: 46 }, { x: 120, z: 5, r: 34 }];
 
 function hash(x: number, z: number): number {

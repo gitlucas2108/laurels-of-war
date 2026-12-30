@@ -10,7 +10,7 @@ import { Effect } from '@babylonjs/core/Materials/effect';
 import { CreateSphereVertexData } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import '@babylonjs/core/Meshes/thinInstanceMesh';
 import '@babylonjs/core/Culling/ray'; // sem isto, qualquer clique no campo falha
-import { FORESTS, HALF_X, HALF_Z, height, inForest, inMud, noise } from '../sim/terrain';
+import { FORESTS, MUD, HALF_X, HALF_Z, height, inForest, inMud, noise, PLAZA, YARDS } from '../sim/terrain';
 import { STRIDE, TYPES } from '../sim/sim';
 import type { Snapshot } from '../sim/worker';
 import * as M from './models';
@@ -29,13 +29,15 @@ ST.skydomeVertexShader = SH.skyVS; ST.skydomeFragmentShader = SH.skyFS;
 ST.markVertexShader = SH.markVS; ST.markFragmentShader = SH.markFS;
 ST.dustVertexShader = SH.dustVS; ST.dustFragmentShader = SH.dustFS;
 
-export const TEAM: [number, number, number][] = [[0.54, 0.11, 0.09], [0.36, 0.18, 0.44]];
-const SUN = new Vector3(0.55, -0.62, 0.42).normalize();
-const FOG = new Vector3(0.44, 0.55, 0.69);
+export const TEAM: [number, number, number][] = [[0.8, 0.13, 0.08], [0.4, 0.21, 0.4]];
+const SUN = new Vector3(0.6, -0.56, 0.4).normalize();
+const FOG = new Vector3(0.5, 0.57, 0.66);
 const GRASS_R = 62;
 export const roadAt = (x: number) => -46 + 46 * Math.sin(x * 0.007) + 14 * Math.sin(x * 0.021);
 // Quanto o pasto está seco, de 0 a 1.
-const dryAt = (x: number, z: number) => { const v = noise(x / 55 + 3, z / 55 + 3) * 0.55 + noise(x / 20, z / 20) * 0.35 + noise(x / 5, z / 5) * 0.12, k = Math.max(0, Math.min(1, (v - 0.36) / 0.26)); return k * k * (3 - 2 * k); };
+const dryAt = (x: number, z: number) => { const v = noise(x / 55 + 3, z / 55 + 3) * 0.55 + noise(x / 20, z / 20) * 0.35 + noise(x / 5, z / 5) * 0.12, k = Math.max(0, Math.min(1, (v - 0.33) / 0.41)); return k * k * (3 - 2 * k); };
+// Distância até a borda da zona mais próxima, positiva do lado de dentro.
+const within = (zs: { x: number; z: number; r: number }[], x: number, z: number) => zs.reduce((m, f) => Math.max(m, f.r - Math.hypot(x - f.x, z - f.z)), -1e3);
 const hash = (a: number, b: number, c: number) => { let n = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, 974634777); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
 
 class Batch {
@@ -56,12 +58,12 @@ export class View {
   private mats: ShaderMaterial[] = []; private time = 0;
   private near = new Map<string, Batch>(); private far = new Map<string, Batch>(); private shade = new Map<string, Batch>(); private tiny = new Map<string, Batch>();
   private dots = new Map<string, Batch>(); private grass: Batch[] = []; private leafMats: ShaderMaterial[] = []; private grassAt = { x: 1e9, z: 1e9 }; private row = new Float32Array(16); light = false;
-  private flags: Batch; private flagShade: Batch; private darts: Batch; private arrows: Batch; private burns: { x: number; z: number; t: number }[] = []; private stones: Batch; private dust: Batch; private dustMat!: ShaderMaterial;
+  private flags: Batch; private foeFlags: Batch[]; private flagShade: Batch; private darts: Batch; private arrows: Batch; private burns: { x: number; z: number; t: number }[] = []; private stones: Batch; private dust: Batch; private dustMat!: ShaderMaterial;
   private prev: Snapshot | null = null; private cur: Snapshot | null = null; private at = 0; private span = 50;
   private owner: Uint16Array = new Uint16Array(0); private seed: Float32Array = new Float32Array(0);
   private shots: { x: number; z: number; tx: number; tz: number; dur: number; t: number; stone: boolean; flame?: boolean; bow?: boolean }[] = [];
   private puffs: { x: number; y: number; z: number; t: number; life: number; s: number }[] = [];
-  private marks: Batch;
+  private marks: Batch; private soilMat!: ShaderMaterial; private hamlet: Batch[] = []; private village = false;
   // Tropa sob o cursor e a cor da sua marca no chão.
   over = -1; overTint: [number, number, number, number] = [1, 1, 1, 0.3];
   selected = new Set<number>(); speed = 1; paused = false; drawn = 0;
@@ -79,7 +81,8 @@ export class View {
       const tiny = M.soldierModel(k, 2), mini = M.miniModel(k); this.dots.set(k, new Batch(this.mesh(mini, man), 5000)); this.tiny.set(k, new Batch(this.mesh(tiny, man), 5000));
       this.far.set(k, new Batch(this.mesh(M.soldierModel(k, 1), man), 2500)); this.shade.set(k, new Batch(this.mesh(mini, sh, 1), 5000));
     }
-    this.flags = new Batch(this.mesh(M.standardModel(), man), 64); this.flagShade = new Batch(this.mesh(M.standardModel(), sh, 1), 64);
+    this.flags = new Batch(this.mesh(M.standardModel(), man), 64); // louros só para Roma; palmeira para Cartago e espirais para os lígures
+    this.foeFlags = [M.L.aspis, M.L.long].map(k => new Batch(this.mesh(M.standardModel(k), man), 64)); this.flagShade = new Batch(this.mesh(M.standardModel(), sh, 1), 64);
     this.arrows = new Batch(this.mesh(M.arrowModel(), man), 1500);
     this.darts = new Batch(this.mesh(M.dartModel(), man), 1500); this.stones = new Batch(this.mesh(M.stoneModel(), man), 1500);
     const q = new VertexData(); q.positions = [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]; q.indices = [0, 1, 2, 0, 2, 3];
@@ -103,17 +106,17 @@ export class View {
 
   private ground() {
     const m = new ShaderMaterial('ground', this.scene, 'ground', { attributes: ['position', 'normal', 'color'], uniforms: ['viewProjection', 'sun', 'cam', 'fogCol', 'time'], samplers: ['soil', 'splat'] });
-    m.setTexture('splat', this.splat());
+    this.soilMat = m; m.setTexture('splat', this.splat());
     m.setTexture('soil', groundTexture(this.scene)); m.backFaceCulling = false; this.common(m); const nv = new Vector3();
     const patch = (X: number, Z: number, s: number, far: boolean) => {
       const p: number[] = [], n: number[] = [], c: number[] = [], idx: number[] = [];
       // Fora do campo, o relevo sobe até serras distantes.
-      const H = (x: number, z: number) => { if (!far) return height(x, z); const r = Math.hypot(x, z), k = Math.max(0, Math.min(1, (r - 800) / 1300)); return height(x, z) + k * k * (3 - 2 * k) * (60 + 520 * noise(x / 520 + 9, z / 520 + 4) ** 2 + 90 * noise(x / 130, z / 130)) - (Math.abs(x) < 700 && Math.abs(z) < 600 ? 5 : 0); };
+      const H = (x: number, z: number) => { if (!far) return height(x, z); const r = Math.hypot(x, z), k = Math.max(0, Math.min(1, (r - 800) / 1300)); return height(x, z) + k * k * (3 - 2 * k) * (45 + 330 * noise(x / 560 + 9, z / 560 + 4) ** 2 + 70 * noise(x / 150, z / 150)) - (Math.abs(x) < 700 && Math.abs(z) < 600 ? 5 : 0); };
       for (let j = 0; j <= Z; j++) for (let i = 0; i <= X; i++) {
         const x = (i - X / 2) * s, z = (j - Z / 2) * s, e = far ? 20 : 2.5; p.push(x, H(x, z), z);
         nv.set(H(x - e, z) - H(x + e, z), 2 * e, H(x, z - e) - H(x, z + e)).normalize(); n.push(nv.x, nv.y, nv.z);
         let f = 0, w = 0; if (!far) for (const [a, b] of [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]]) { if (inForest(x + a, z + b)) f += 0.2; if (inMud(x + a, z + b)) w += 0.2; }
-        c.push(f, w, far ? 1 : 0, 1);
+        c.push(f, w, far ? 1 : 0, noise(x / 90 + 40, z / 90) * 0.6 + noise(x / 30 + 9, z / 30) * 0.4);
         if (i < X && j < Z && !(far && Math.abs(x + s / 2) < 640 && Math.abs(z + s / 2) < 540)) { const a = j * (X + 1) + i; idx.push(a, a + X + 1, a + 1, a + 1, a + X + 1, a + X + 2); }
       }
       const v = new VertexData(); v.positions = p; v.normals = n; v.colors = c; v.indices = idx; const g = this.mesh(v, m); g.alwaysSelectAsActiveMesh = true; g.isPickable = false;
@@ -125,7 +128,12 @@ export class View {
     const n = 1024, a = new Uint8Array(n * n * 4), c = (v: number) => Math.max(0, Math.min(255, v * 255)), soft = (v: number, lo: number, hi: number) => { const k = Math.max(0, Math.min(1, (v - lo) / (hi - lo))); return k * k * (3 - 2 * k); };
     for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k += 4) {
       const x = ((i + 0.5) / n - 0.5) * 1400, z = ((j + 0.5) / n - 0.5) * 1200, f = noise(x / 6 + 90, z / 6), rd = Math.abs(z - roadAt(x)) + (f - 0.5) * 1.4, ox = (f - 0.5) * 14, oz = (noise(x / 6, z / 6 + 70) - 0.5) * 14;
-      a[k] = c(dryAt(x, z)); a[k + 1] = c(Math.max(0.95 * (1 - soft(rd, 1.9, 4)), soft(noise(x / 8 + 7, z / 8 + 20) * 0.62 + noise(x / 2.6, z / 2.6) * 0.2 + dryAt(x, z) * 0.16, 0.6, 0.86) * 0.8)); a[k + 2] = inForest(x + ox, z + oz) ? 230 : 0; a[k + 3] = inMud(x + ox, z + oz) ? 235 : 0;
+      a[k] = c(dryAt(x, z)); a[k + 1] = c(Math.max(0.95 * (1 - soft(rd, 1.9, 4)), soft(noise(x / 8 + 7, z / 8 + 20) * 0.62 + noise(x / 2.6, z / 2.6) * 0.2 + dryAt(x, z) * 0.16, 0.6, 0.86) * 0.8)); a[k + 2] = c(0.92 * soft(within(FORESTS, x + ox, z + oz), -9, 12)); a[k + 3] = c(soft(within(MUD, x + ox * 1.6, z + oz * 1.6), -12, 22));
+    }
+    if (this.village) for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k += 4) { // praça e caminhos de terra batida
+      const x = ((i + 0.5) / n - 0.5) * 1400, z = ((j + 0.5) / n - 0.5) * 1200; if (Math.abs(x) > 130 || z < -40 || z > 290) continue;
+      const f = (noise(x / 5 + 31, z / 5) - 0.5) * 4, path = Math.abs(x - Math.sin((z - 150) * 0.035) * 7) + f, side = Math.abs(z - 142 - Math.sin(x * 0.05) * 6) + f, d = Math.min(Math.hypot(x - PLAZA.x, z - PLAZA.z) - PLAZA.r + 5 + f, z < 158 && z > roadAt(x) ? path - 3.4 : 99, Math.abs(x) < 118 ? side - 2.6 : 99, ...YARDS.map(y => Math.hypot(x - y.x, z - y.z) - y.r * 0.55 + f));
+      a[k + 1] = Math.max(a[k + 1], c(0.95 * (1 - soft(d, -1, 4)))); a[k + 3] *= Math.min(1, Math.max(0, d / 6));
     }
     const t = RawTexture.CreateRGBATexture(a, n, n, this.scene, true, false, Texture.TRILINEAR_SAMPLINGMODE); t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE; return t;
   }
@@ -146,12 +154,33 @@ export class View {
     for (let i = 0; i < 26; i++) { const x = (rnd() - 0.5) * 860, z = (rnd() - 0.5) * 660; if (!inMud(x, z) && Math.abs(z - roadAt(x)) > 7) { tree((rnd() * 4) | 0, x, z, 0.8 + rnd() * 0.6); tree(4, x + 2, z + 1.5, 0.8 + rnd() * 0.6); } }
     for (let i = 0; i < 70; i++) tree(4 + (i & 1), (rnd() - 0.5) * 880, (rnd() - 0.5) * 680, 0.6 + rnd() * 0.9);
     for (let i = 0; i < 620; i++) { const x = (rnd() - 0.5) * 1700, z = (rnd() - 0.5) * 1500; if (Math.abs(x) < HALF_X + 15 && Math.abs(z) < HALF_Z + 15) continue; const k = rnd(); tree(k < 0.3 ? 3 : k < 0.55 ? 2 : k < 0.8 ? 0 : 1, x, z, 0.8 + rnd() * 0.7, true); }
+    for (let i = 0; i < 11; i++) { let x = (rnd() - 0.5) * 1500, z = (rnd() < 0.5 ? -1 : 1) * (HALF_Z + 40 + rnd() * 330); const a = rnd() < 0.6 ? 0.35 : 1.92, n = 8 + rnd() * 10; for (let j = 0; j < n; j++) { tree(rnd() < 0.6 ? 3 : rnd() < 0.5 ? 1 : 4, x, z, 0.6 + rnd() * 0.5, true); x += Math.cos(a) * (6 + rnd() * 4); z += Math.sin(a) * (6 + rnd() * 4); } }
+    // Moitas e capim alto na beira do charco.
+    for (const f of MUD) for (let i = 0; i < 26; i++) { const a = rnd() * 6.28, d = f.r * (0.95 + rnd() * 0.3); const x = f.x + Math.cos(a) * d, z = f.z + Math.sin(a) * d; if (!inMud(x, z)) tree(4 + (i & 1), x, z, 0.4 + rnd() * 0.5); }
     for (let c = 0; c < 7; c++) { const x0 = (rnd() < 0.5 ? -1 : 1) * (500 + rnd() * 160), z0 = (rnd() - 0.5) * 800; for (let i = 0; i < 24; i++) tree(2, x0 + (i % 6) * 9, z0 + ((i / 6) | 0) * 9, 0.8 + rnd() * 0.3, true); } // olivais
     const rock = add(M.rockModel(), man, 260); for (let i = 0; i < 110; i++) rock.put(row((rnd() - 0.5) * 900, (rnd() - 0.5) * 700, 0.25 + rnd() * rnd() * 1.6));
     const house = add(M.houseModel(), man, 12), hs = add(M.houseModel(), sh, 12, 1); for (const [x, z, h] of [[-505, 210, 0.4], [520, 60, -1.2], [-70, 420, 0.15], [560, -300, 2], [-560, -240, 1]]) { const q = row(x, z, 1, 0, h); house.put(q); q[13] = q[14] = 0; hs.put(q); for (let i = 0; i < 5; i++) tree(1, x + 24 + i * 5, z - 14 + i * 2, 0.8 + rnd() * 0.3, true); }
+    // Cidade murada com templo dórico, ponto focal ao norte; muros de pedra seca junto à estrada.
+    { const x = 110, z = 560, q = row(x, z, 1, 0, 0.12), t = add(M.cityModel(), man, 2), s = add(M.cityModel(), sh, 2, 1); q[1] += 1; t.put(q); q[13] = q[14] = 0; s.put(q); for (let i = 0; i < 26; i++) { const a = -2.9 + i * 0.105; tree(i % 3 ? 1 : 2, x + Math.cos(a) * 92, z + Math.sin(a) * 62, 0.8 + rnd() * 0.5, true); } }
+    { const wall = add(M.wallModel(), man, 90); for (const [x0, n] of [[-380, 13], [-150, 9], [190, 14]] as const) for (let i = 0; i < n; i++) { const x = x0 + i * 5.9, z = roadAt(x) + 7, g = (roadAt(x + 1) - roadAt(x - 1)) / 2; if (rnd() < 0.16) continue; wall.put(row(x, z, 1, 0, -Math.atan(g))); } }
     for (const b of all) { b.flush(); if (!b.n) b.mesh.setEnabled(false); }
+    this.hamletParts(man, sh, leaf, leafSh, row);
     this.grass = [LEAF.grass, LEAF.reed].map(l => new Batch(this.mesh(M.grassModel(l), leaf), 11000));
   }
+  // Aldeia da batalha de assalto: criada uma vez e ligada só nessa batalha.
+  private hamletParts(man: ShaderMaterial, sh: ShaderMaterial, leaf: ShaderMaterial, leafSh: ShaderMaterial, row: (x: number, z: number, s: number, y?: number, h?: number) => number[]) {
+    const put = (vd: VertexData, m: ShaderMaterial, g: number, q: number[][]) => { const b = new Batch(this.mesh(vd, m, g), q.length); q.forEach(v => b.put(v)); this.hamlet.push(b); };
+    YARDS.forEach((y, i) => { const h0 = height(y.x, y.z), vd = () => M.yardModel(y.r, (x, z) => height(y.x + x, y.z + z) - h0, i + 1, Math.atan2(PLAZA.z - y.z, PLAZA.x - y.x)), q = row(y.x, y.z, 1, 0, 0), f = [...q]; f[13] = f[14] = 0; put(vd(), man, 0, [q]); put(vd(), sh, 1, [f]); });
+    const pole = row(PLAZA.x - 6, PLAZA.z + 11, 1, 0, 0); put(M.poleModel(), man, 0, [pole]); put(M.poleModel(), sh, 1, [pole]);
+    const spots = YARDS.flatMap((y, i) => [0, 1, 2].map(k => { const a = i * 1.9 + k * 2.1; return row(y.x + Math.cos(a) * y.r * 0.66, y.z + Math.sin(a) * y.r * 0.66, 0.95 + ((i * 3 + k) % 4) * 0.12); })), t = M.treeModel(3, false), l = M.treeModel(3, true);
+    put(t.trunk, man, 0, spots); put(t.leaves, leaf, 0, spots); put(l.trunk, sh, 1, spots); put(l.leaves, leafSh, 1, spots);
+    for (const b of this.hamlet) { b.flush(); b.mesh.setEnabled(false); }
+  }
+  setVillage(on: boolean) {
+    if (on === this.village) return; this.village = on; TEAM[1] = on ? [0.66, 0.58, 0.42] : [0.4, 0.21, 0.4];
+    for (const b of this.hamlet) b.mesh.setEnabled(on); const t = this.splat(); this.soilMat.setTexture('splat', t); this.old?.dispose(); this.old = t; this.grassAt = { x: 1e9, z: 1e9 };
+  }
+  private old: Texture | null = null;
   // Capim denso só perto da câmera; muda de lugar conforme ela anda.
   private growGrass() {
     const F = this.cam.getDirection(Vector3.Forward()), c = this.cam.position, high = c.y - height(c.x, c.z), on = high < 75; for (const b of this.grass) b.mesh.setEnabled(on); if (!on) return;
@@ -161,6 +190,7 @@ export class View {
     for (let j = Math.floor((z0 - R) / s); j <= (z0 + R) / s; j++) for (let i = Math.floor((x0 - R) / s); i <= (x0 + R) / s; i++) {
       const x = (i + hash(i, j, 1)) * s, z = (j + hash(i, j, 2)) * s, h = hash(i, j, 3); if ((x - x0) ** 2 + (z - z0) ** 2 > R * R || noise(x / 9 + 50, z / 9) < 0.3 + h * 0.22) continue;
       if (inMud(x, z) || Math.abs(z - roadAt(x)) < 3.6 || (h < 0.6 && inForest(x, z))) continue;
+      if (this.village && ((x - PLAZA.x) ** 2 + (z - PLAZA.z) ** 2 < PLAZA.r ** 2 || YARDS.some(k => (x - k.x) ** 2 + (z - k.z) ** 2 < k.r * k.r * 0.45))) continue;
       const y = height(x, z); q[0] = x; q[1] = y - 0.03; q[2] = z; q[3] = h * 6.28; q[4] = 1; q[5] = dryAt(x, z); q[6] = 0; q[7] = hash(i, j, 4); q[12] = 0.45 + hash(i, j, 5) * 0.65; q[13] = height(x + 1, z) - y; q[14] = height(x, z + 1) - y; q[15] = 0; this.grass[h > 0.93 ? 1 : 0].put(q);
     }
     for (const b of this.grass) b.flush();
@@ -228,6 +258,7 @@ export class View {
     const R = this.cam.getDirection(Vector3.Right()), U = this.cam.getDirection(Vector3.Up()), F = this.cam.getDirection(Vector3.Forward());
     this.dustMat.setVector3('right', R); this.dustMat.setVector3('up', U);
     for (const m of [this.near, this.far, this.tiny, this.dots, this.shade]) for (const b of m.values()) b.n = 0;
+    for (const b of this.foeFlags) b.n = 0;
     this.marks.n = this.flags.n = this.flagShade.n = this.darts.n = this.arrows.n = this.stones.n = this.dust.n = 0; this.drawn = 0;
     const c = this.cur, p = this.prev;
     if (c && p) {
@@ -243,7 +274,7 @@ export class View {
         let dh = B[j + 2] - A[j + 2]; if (dh > Math.PI) dh -= 6.2832; else if (dh < -Math.PI) dh += 6.2832;
         const ph = A[j + 5] + (B[j + 5] - A[j + 5]) * k, sT = st === A[j + 3] && B[j + 4] >= A[j + 4] ? A[j + 4] + (B[j + 4] - A[j + 4]) * k : B[j + 4];
         const t = TEAM[u.side], sd = 0.02 + this.seed[i] * 0.97, horse = TYPES[u.type].mass > 2, tone = 0.86 + sd * 0.28, e = 0.8, gx = (height(x + e, z) - height(x - e, z)) / 1.6, gz = (height(x, z + e) - height(x, z - e)) / 1.6;
-        const kind = TYPES[u.type].model, model = kind === 'legionary' && (i === 0 || this.owner[i - 1] !== this.owner[i]) ? 'centurion' : kind, sel = this.selected.has(u.id) && st !== 4 ? 1 : 0, d2 = dx * dx + dz * dz + dy * dy;
+        const kind = TYPES[u.type].model, model = (kind === 'legionary' || kind === 'hastatus') && (i === 0 || this.owner[i - 1] !== this.owner[i]) ? 'centurion' : kind, sel = this.selected.has(u.id) && st !== 4 ? 1 : 0, d2 = dx * dx + dz * dz + dy * dy;
         const n1 = this.light ? 22 : 40, n2 = this.light ? 60 : 115, b = (d2 > 240 * 240 ? this.dots : d2 > n2 * n2 ? this.tiny : d2 < n1 * n1 ? this.near : this.far).get(model)!;
         const row = this.row; row[0] = x; row[1] = y; row[2] = z; row[3] = A[j + 2] + dh * k; row[4] = st; row[5] = sT; row[6] = ph; row[7] = horse ? -sd : sd; row[8] = t[0] * tone; row[9] = t[1] * tone; row[10] = t[2] * tone; row[11] = sel; row[12] = 0.95 + sd * 0.1; row[13] = gx; row[14] = gz; row[15] = 0;
         if (st !== 4 && (sel || u.id === this.over)) { // de longe a marca cresce um pouco, para continuar visível
@@ -262,7 +293,7 @@ export class View {
       for (const u of c.units) if (!u.gone && u.visible && !u.routing) {
         // O estandarte do general é maior e dourado.
         const boss = TYPES[u.type].general, x = u.x, z = u.z, t = boss ? [1.25, 0.86, 0.3] : TEAM[u.side], row = [x, height(x, z), z, u.h, 0, 0, 0, 0.3, t[0], t[1], t[2], this.selected.has(u.id) ? 1 : 0, boss ? 1.6 : 1, 0, 0, 0];
-        this.flags.add(...row); this.flagShade.add(...row);
+        (u.side ? this.foeFlags[this.village ? 1 : 0] : this.flags).add(...row); this.flagShade.add(...row);
       }
     }
     let k = 0;
@@ -280,7 +311,7 @@ export class View {
     for (const s of this.puffs) { s.t += dt; if (s.t >= s.life) continue; this.puffs[k++] = s; const f = s.t / s.life; this.dust.add(s.x + s.t * 0.7, s.y + s.t * 0.55, s.z + s.t * 0.3, s.s * (0.7 + f * 1.8), 0.24 * (1 - f) * Math.min(1, f * 6), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0); }
     this.puffs.length = k;
     for (const m of [this.near, this.far, this.tiny, this.dots, this.shade]) for (const b of m.values()) b.flush();
-    for (const b of [this.marks, this.flags, this.flagShade, this.darts, this.arrows, this.stones, this.dust]) b.flush();
+    for (const b of [...this.foeFlags, this.marks, this.flags, this.flagShade, this.darts, this.arrows, this.stones, this.dust]) b.flush();
     this.scene.render();
   }
 }
