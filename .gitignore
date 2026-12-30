@@ -6,6 +6,8 @@ dist/
 
 # Material de terceiros, usado só como referência
 modelos imagem/
+video tutorial*/
+*transcri*.txt
 *.pdf
 
 # Capturas de teste, gravações e cópias de segurança

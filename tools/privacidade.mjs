@@ -32,10 +32,13 @@ const rules = [
 ];
 const email = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/gi;
 const forbidden = /\.(pdf|docx?|xlsx?|mp4|mkv|webm|mov|avi|cas|tga|dds|pack|zip|7z|rar|env)$/i, image = /\.(jpe?g|png|webp|gif|avif)$/i;
+// Pasta nova na raiz só entra depois de incluída aqui: evita publicar material de referência por engano.
+const folders = /^(\.githooks|\.github|docs|public|src|tests|tools)\//;
 const metadata = ['Exif\0\0', 'http://ns.adobe.com/xap', 'Photoshop 3.0', 'eXIf', 'tEXt', 'iTXt', 'zTXt'];
 
 const files = [...new Set(git('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0').filter(Boolean))].filter(existsSync);
 for (const f of files) {
+  if (f.includes('/') && !folders.test(f)) add(f, 'pasta não prevista no repositório');
   if (forbidden.test(f)) add(f, 'tipo de arquivo não permitido');
   const data = readFileSync(f), name = f.replace(login, '').toLowerCase();
   if ([...local].some(t => name.includes(t))) add(f, 'dado deste computador no nome do arquivo');
