@@ -5,7 +5,7 @@ import { PLAZA, YARDS } from '../src/sim/terrain';
 
 const make = (seed = 3) => { const s = new Sim({ scale: 100, seed, instant: true, player: 0, scene: 'aldeia' }); s.started = true; return s; };
 const run = (s: Sim, sec: number, each?: () => void) => { for (let i = 0; i < sec * 20 && !s.over; i++) { s.step(); if (i % 20 === 0) each?.(); } };
-// Plano do tutorial: vélites provocam, hastados seguram a frente e o general ataca por trás.
+// Plano de cerco: vélites provocam, hastados seguram a frente e o general ataca por trás.
 function assault(seed = 3) {
   const s = make(seed), foe = new Commander(s, 1), [v, a, b, g] = s.units; const seen: string[] = []; let max = 0;
   s.command({ c: 'order', units: [v.id], order: { t: 'move', x: 0, z: 80, h: 0, run: true } }, 0); s.command({ c: 'order', units: [a.id], order: { t: 'move', x: -13, z: 55, h: 0, run: false } }, 0); s.command({ c: 'order', units: [b.id], order: { t: 'move', x: 13, z: 55, h: 0, run: false } }, 0); s.command({ c: 'order', units: [g.id], order: { t: 'move', x: 130, z: 190, h: -1.6, run: true } }, 0);
@@ -28,7 +28,7 @@ describe('assalto à aldeia', () => {
     const a = s.units[1]; a.x = PLAZA.x; a.z = PLAZA.z + 8; a.members.forEach((id, i) => { const o = [0, 0]; s.slot(a, i, o); s.px[id] = o[0]; s.pz[id] = o[1]; });
     run(s, 190); expect(s.over?.winner).toBe(0);
   }, 60000);
-  it('o plano do tutorial vence', () => { const r = [3, 4, 5].map(k => assault(k)); for (const q of r) console.log(q.s.over, Math.round(q.s.time), q.s.units.map(u => `${u.type} ${u.members.length}/${u.initial}`).join(', '), [...new Set(q.seen)].join(' ')); expect(r.every(q => q.s.over?.winner === 0)).toBe(true); }, 90000);
+  it('o plano de cerco vence', () => { const r = [3, 4, 5].map(k => assault(k)); for (const q of r) console.log(q.s.over, Math.round(q.s.time), q.s.units.map(u => `${u.type} ${u.members.length}/${u.initial}`).join(', '), [...new Set(q.seen)].join(' ')); expect(r.every(q => q.s.over?.winner === 0)).toBe(true); }, 90000);
   it('o general reúne a tropa em fuga', () => { const s = make(), a = s.units[1]; run(s, 1); a.routing = true; a.routs = 1; a.morale = 5; s.command({ c: 'rally', units: [3] }, 0); expect(a.routing).toBe(false); expect(s.rally(s.units[3])).toBe(false); });
   it('perseguir mantém a batalha até o último derrotado sair', () => { const { s } = assault(3); s.over = null; s.pursue = true; run(s, 200); expect(s.over).not.toBeNull(); expect(s.units.some(u => u.side === 1 && !u.gone && u.members.length > 0)).toBe(false); }, 90000);
 });
