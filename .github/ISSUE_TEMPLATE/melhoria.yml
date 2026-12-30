@@ -1,0 +1,12 @@
+name: Melhoria
+description: Novidade ou mudança no jogo
+labels: [melhoria]
+body:
+  - type: textarea
+    id: resultado
+    attributes: { label: Resultado esperado, description: "O que o jogador passa a poder fazer ou ver." }
+    validations: { required: true }
+  - type: textarea
+    id: conferir
+    attributes: { label: Como conferir }
+    validations: { required: true }
