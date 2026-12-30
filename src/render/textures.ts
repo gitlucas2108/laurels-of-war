@@ -1,5 +1,6 @@
 // Texturas próprias, pintadas por código ao abrir o jogo: nenhum arquivo de terceiros.
 import type { Scene } from '@babylonjs/core/scene';
+import face from '../../docs/imagens/rosto.webp';
 import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { Constants } from '@babylonjs/core/Engines/constants';
@@ -130,9 +131,14 @@ function stack(scene: Scene, n: number, layers: Paint[], aniso: number, scale = 
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const s = ((n - 1 - y) * n + x) * 4, d = (k * n * n + y * n + x) * 4; data[d] = c[s]; data[d + 1] = c[s + 1]; data[d + 2] = c[s + 2]; data[d + 3] = m ? m[s] : 255; }
   });
   const t = new RawTexture2DArray(data, n, n, layers.length, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
-  t.wrapU = t.wrapV = t.wrapR = Texture.WRAP_ADDRESSMODE; t.anisotropicFilteringLevel = aniso; return t;
+  t.wrapU = t.wrapV = t.wrapR = Texture.WRAP_ADDRESSMODE; t.anisotropicFilteringLevel = aniso; t.metadata = data; return t;
 }
-export const gearTexture = (scene: Scene) => stack(scene, S, PAINT, 4, 2);
+// O rosto vem pintado sobre a escultura; até a imagem chegar, vale o desenho simples.
+export const gearTexture = (scene: Scene) => {
+  const t = stack(scene, S, PAINT, 4, 2), im = new Image();
+  im.onload = () => { const n = S * 2, g = canvas(n); g.drawImage(im, 0, 0, n, n); const c = g.getImageData(0, 0, n, n).data, d = t.metadata as Uint8Array; for (let y = 0; y < n; y++) d.set(c.subarray((n - 1 - y) * n * 4, (n - y) * n * 4), (L.face * n * n + y * n) * 4); for (let k = 0; k < n * n; k++) d[(L.face * n * n + k) * 4 + 3] = 0; t.update(d); t.metadata = null; };
+  im.src = face; return t;
+};
 
 // ---------- Solo ----------
 const N = 512;
