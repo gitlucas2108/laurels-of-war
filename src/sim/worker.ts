@@ -3,7 +3,7 @@ import { DT, Sim, type Command, type Setup } from './sim';
 
 export type ToWorker =
   | { m: 'init'; setup: Setup }
-  | { m: 'start' } | { m: 'pause'; on: boolean } | { m: 'speed'; v: number }
+  | { m: 'start' } | { m: 'pursue' } | { m: 'pause'; on: boolean } | { m: 'speed'; v: number }
   | { m: 'instant'; on: boolean } | { m: 'cmd'; cmd: Command };
 
 let sim: Sim | null = null, ai: Commander | null = null;
@@ -15,21 +15,22 @@ function send() {
   const units = sim.units.map(u => ({
     id: u.id, side: u.side, type: u.type, men: u.members.length, initial: u.initial, x: u.cx, z: u.cz, ax: u.x, az: u.z, h: u.h, files: u.files,
     morale: u.morale, fatigue: u.fatigue, cohesion: u.cohesion, ammo: u.ammo, formation: u.formation, skirmish: u.skirmish, guard: u.guard, fire: u.fire, flame: u.flame, cry: u.def.cry ? u.cryCd : -1, wavering: u.wavering,
+    running: u.moving && u.running, rally: u.def.general ? u.rallyCd : -1, why: u.why, foe: u.engaged > 0 ? u.lastEnemy : -1,
     engaged: u.engaged > 0, routing: u.routing, gone: u.gone || !u.members.length, moving: u.moving, kills: u.kills, fled: u.fled,
     visible: u.side === sim!.setup.player || !u.hidden || sim!.units.some(w => w.side !== u.side && !w.gone && Math.hypot(w.cx - u.cx, w.cz - u.cz) < 60),
     order: u.order, wait: u.pending.length ? Math.max(0, u.pending[0].at - sim!.time) : 0,
   }));
-  postMessage({ men, units, shots: sim.newShots, events: sim.events, time: sim.time, started: sim.started, over: sim.over, cost, plan: sim.over ? ai?.plan : undefined }, { transfer: [men.buffer] });
+  postMessage({ men, units, shots: sim.newShots, events: sim.events, time: sim.time, started: sim.started, over: sim.over, village: sim.village, hold: sim.hold, held: sim.held, pursue: sim.pursue, cost, plan: sim.over ? ai?.plan : undefined }, { transfer: [men.buffer] });
   sim.newShots = []; sim.events = [];
 }
 export type Snapshot = {
-  men: Float32Array; time: number; started: boolean; over: null | { winner: number }; cost: number; plan?: string;
+  men: Float32Array; time: number; started: boolean; over: null | { winner: number }; cost: number; plan?: string; village: boolean; hold: number; held: boolean; pursue: boolean;
   shots: { x: number; z: number; tx: number; tz: number; dur: number; stone: boolean; flame?: boolean; bow?: boolean }[];
   events: { t: string; side: number; unit: number }[];
   units: {
     id: number; side: 0 | 1; type: string; men: number; initial: number; x: number; z: number; ax: number; az: number; h: number; files: number;
     morale: number; fatigue: number; cohesion: number; ammo: number; formation: string; skirmish: boolean; guard: boolean; fire: boolean; flame: boolean; cry: number; wavering: boolean; engaged: boolean; routing: boolean;
-    gone: boolean; moving: boolean; kills: number; fled: number; visible: boolean; order: any; wait: number;
+    gone: boolean; moving: boolean; running: boolean; rally: number; why: string; foe: number; kills: number; fled: number; visible: boolean; order: any; wait: number;
   }[];
 };
 
@@ -38,6 +39,7 @@ onmessage = (e: MessageEvent<ToWorker>) => {
   if (d.m === 'init') { sim = new Sim(d.setup); ai = new Commander(sim, d.setup.player ? 0 : 1); paused = false; speed = 1; acc = 0; send(); }
   else if (!sim) return;
   else if (d.m === 'start') { sim.started = true; last = performance.now(); }
+  else if (d.m === 'pursue') { if (sim.over) { sim.over = null; sim.pursue = true; last = performance.now(); } }
   else if (d.m === 'pause') paused = d.on;
   else if (d.m === 'speed') speed = d.v;
   else if (d.m === 'instant') sim.setup.instant = d.on;

@@ -16,7 +16,11 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .rome u { background: var(--rome); } .pun u { background: var(--pun); }
 #clock { font: 600 18px Georgia, serif; color: var(--gold); min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
 #perf { position: fixed; top: 8px; left: 12px; color: #fff; font-size: 12px; text-shadow: 0 1px 3px #000; font-variant-numeric: tabular-nums; }
-#log { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; }
+#plaza { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); padding: 3px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 0 0 6px 6px; color: var(--gold); font-size: 13px; } #plaza.mine { color: #9dff80; border-color: #7dff5a; }
+#speech { position: fixed; top: 178px; left: 50%; transform: translateX(-50%); width: min(720px, 90vw); text-align: center; font: italic 20px/1.35 Georgia, serif; color: #fff4dd; text-shadow: 0 1px 4px #000, 0 0 12px #000; pointer-events: none; }
+#tip .dim { color: #d8ccb6; } #info .mood { margin: 8px 0 0; color: var(--text); }
+.sheet.small { width: min(520px, 100%); }
+#log { position: fixed; top: 92px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; }
 #log p { margin: 0 0 4px; padding: 3px 12px; background: rgba(20, 15, 11, .66); border-radius: 4px; }
 #map { position: fixed; right: 12px; bottom: 12px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; background: #33301f; }
 #time { position: fixed; right: 12px; bottom: 176px; display: flex; gap: 4px; }
@@ -41,7 +45,9 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .card .meter { height: 4px; margin-top: 3px; }
 .card.boss { width: 62px; border: 2px solid var(--gold); background: linear-gradient(rgba(122, 86, 28, .95), rgba(52, 34, 14, .95)); } .card.boss svg { stroke: #ffe08a; } .card em { display: block; font: 600 10.5px Georgia, serif; color: #ffe08a; margin: -2px 0 1px; }
 .card.sel { border-color: #7dff5a; box-shadow: 0 0 0 1px #7dff5a; background: rgba(52, 92, 36, .92); }
-.card.fight::after { content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: #ff7a45; }
+.card .go { position: absolute; top: 1px; right: 4px; font: 700 12px/1 "Segoe UI Symbol", sans-serif; color: #ffd84f; text-shadow: 0 1px 2px #000; }
+.card .shots { height: 3px; margin-top: 2px; } .card .shots b { background: #6fb4e8; width: 100%; }
+.card.fight .go { color: #ff6a4a; font-size: 14px; } .card.fight span { color: #ff8d72; font-weight: 700; }
 .card.rout { opacity: .5; border-style: dashed; } .card.gone { opacity: .22; }
 #orders { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; pointer-events: none; }
 #orders button { pointer-events: auto; background: var(--panel); font-size: 13px; } #orders button:hover, #orders button.hov { background: rgba(92, 68, 32, .95); } #orders button.on { background: var(--gold); }
