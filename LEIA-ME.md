@@ -1,4 +1,4 @@
-# Imperator: protótipo de batalha
+# Laurels of War: protótipo de batalha
 
 Jogo original de estratégia, ambientado na Antiguidade, com código e arte próprios. O motor gráfico é o [Babylon.js](https://www.babylonjs.com/), de código aberto, com [licença Apache 2.0](public/licencas/babylonjs.txt).
 

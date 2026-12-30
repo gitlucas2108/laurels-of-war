@@ -9,7 +9,7 @@ const browse = url => open && spawn('cmd', ['/c', 'start', '', url], { stdio: 'i
 // Tenta mais de uma vez: logo após a montagem, o servidor aberto pode demorar a responder.
 const ours = async port => {
   for (let i = 0; i < 3; i++) {
-    try { return (await (await fetch(`http://${HOST}:${port}/`, { signal: AbortSignal.timeout(4000) })).text()).includes('<title>Imperator: prot'); }
+    try { return (await (await fetch(`http://${HOST}:${port}/`, { signal: AbortSignal.timeout(4000) })).text()).includes('<title>Laurels of War: prot'); }
     catch (e) { if (e.cause?.code === 'ECONNREFUSED') return false; await new Promise(r => setTimeout(r, 300)); }
   }
   return false;
