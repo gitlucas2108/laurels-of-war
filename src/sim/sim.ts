@@ -11,6 +11,8 @@ export interface UnitType {
 export const TYPES = raw as unknown as Record<string, UnitType>;
 export const enum S { Idle, Walk, Run, Fight, Dead, Throw, Brace, Gone, Cheer, Down, Block, Shell }
 export const DT = 0.05;
+// Segundos entre rajadas: pilos, dardos e flechas, flechas acesas.
+const VOLLEY = { short: 3.4, long: 7.2, flame: 8.2 };
 export const STRIDE = 6;
 
 export type Order =
@@ -43,7 +45,7 @@ export interface Unit {
   engaged: number; routing: boolean; routs: number; gone: boolean; hidden: boolean;
   cx: number; cz: number; recentLoss: number; flankHits: number; kills: number;
   chargeT: number; lastEnemy: number; moving: boolean; fled: number; volley: number; role: number;
-  guard: boolean; fire: boolean; cryT: number; cryCd: number; cheer: number; shelled: number; wavering: boolean; rash: number; armed: number; shotAt: number; flame: boolean;
+  guard: boolean; fire: boolean; cryT: number; cryCd: number; cheer: number; shelled: number; wavering: boolean; rash: number; armed: number; shotAt: number; flame: boolean; nextT: number; looseT: number; // rajada: quando vem a próxima e até quando dura a atual
   running: boolean; rallyT: number; rallyCd: number; loose: number; shockT: number; goT: number; routT: number; fleeA: number; why: string; // why: o que mais pesa na moral agora
 }
 export interface Shot { x: number; z: number; tx: number; tz: number; t: number; dur: number; target: number; from: number; dmg: number; stone: boolean; flame?: boolean; bow?: boolean }
@@ -64,7 +66,7 @@ const wrap = (a: number) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 // Quanto do dano chega ao soldado: menor deixa o combate mais longo.
 export const TOUGH = { melee: 0.6, impact: 0.5, missile: 0.75 };
-export const FLAME = { damage: 1.4, hit: 2.4, near: 0.4 };
+export const FLAME = { damage: 1.4, hit: 2.9, near: 0.7 };
 const CELL = 5, GW = 220, GH = 180;
 const SPACING: Record<Formation, [number, number]> = {
   linha: [1.25, 1.5], cerrada: [0.95, 1.1], aberta: [2.6, 2.6], lancas: [0.95, 1.15], cunha: [1.5, 1.6], tartaruga: [0.82, 0.86], circulo: [1.9, 1.9],
@@ -75,7 +77,7 @@ export class Sim {
   n = 0;
   px: Float32Array; pz: Float32Array; hd: Float32Array; hp: Float32Array; st: Uint8Array; stT: Float32Array;
   ph: Float32Array; cd: Float32Array; sp: Float32Array; un: Uint16Array; tg: Int32Array;
-  am: Float32Array; // projéteis de cada soldado
+  am: Float32Array; rel: Float32Array; // projéteis de cada soldado e a hora de soltar o próximo
   kx: Float32Array; kz: Float32Array;
   head = new Int32Array(GW * GH); next: Int32Array;
   shots: Shot[] = []; newShots: Shot[] = [];
@@ -94,7 +96,7 @@ export class Sim {
     this.px = new Float32Array(cap); this.pz = new Float32Array(cap); this.hd = new Float32Array(cap);
     this.hp = new Float32Array(cap); this.st = new Uint8Array(cap); this.stT = new Float32Array(cap);
     this.ph = new Float32Array(cap); this.cd = new Float32Array(cap); this.sp = new Float32Array(cap);
-    this.am = new Float32Array(cap); this.un = new Uint16Array(cap); this.tg = new Int32Array(cap).fill(-1); this.next = new Int32Array(cap);
+    this.am = new Float32Array(cap); this.rel = new Float32Array(cap).fill(Infinity); this.un = new Uint16Array(cap); this.tg = new Int32Array(cap).fill(-1); this.next = new Int32Array(cap);
     this.kx = new Float32Array(cap); this.kz = new Float32Array(cap);
     // Traços de cada homem: passo, ritmo e tempo de reação próprios, fixos durante a batalha.
     const mix = (i: number, k: number) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
@@ -147,7 +149,7 @@ export class Sim {
       order: { t: 'hold' }, pending: [], morale: def.morale, fatigue: 0, cohesion: 1, ammo: def.ammo,
       skirmish: (def.kind === 'light' && def.range < 90) || def.kind === 'horse_archer', engaged: 0, routing: false, routs: 0, gone: false, hidden: false,
       cx: x, cz: z, recentLoss: 0, flankHits: 0, kills: 0, chargeT: 0, lastEnemy: -1, moving: false, fled: 0, volley: 0, role: 0,
-      guard: false, fire: true, cryT: 0, cryCd: 0, cheer: 0, shelled: 0, wavering: false, rash: 0, armed: def.ammo > 0 ? 1 : 0, shotAt: -1, focus: -1, contactT: -99, breakT: 0, ownT: -99, own: false, chase: false, resume: null, flame: false, running: false, rallyT: 0, rallyCd: 0, loose: 0.28, shockT: 0, goT: -99, routT: -1, fleeA: 0, why: '',
+      guard: false, fire: true, cryT: 0, cryCd: 0, cheer: 0, shelled: 0, wavering: false, rash: 0, armed: def.ammo > 0 ? 1 : 0, shotAt: -1, nextT: 0, looseT: -1, focus: -1, contactT: -99, breakT: 0, ownT: -99, own: false, chase: false, resume: null, flame: false, running: false, rallyT: 0, rallyCd: 0, loose: 0.28, shockT: 0, goT: -99, routT: -1, fleeA: 0, why: '',
     };
     this.units.push(u);
     const o = [0, 0];
@@ -679,9 +681,24 @@ export class Sim {
     if (i >= 0) { v.members[i] = v.members[v.members.length - 1]; v.members.pop(); }
   }
 
+  private loosing(u: Unit) {
+    const d = u.def, bow = this.bow(d), best = this.units[u.shotAt]; if (u.gone || u.routing || !u.fire || (u.engaged && !bow)) return;
+    for (const id of u.members) {
+      if (!(this.rel[id] <= this.time)) continue; this.rel[id] = Infinity;
+      if (this.am[id] <= 0 || this.st[id] === S.Fight || this.st[id] === S.Down || !best.members.length) continue;
+      if (bow) { const c = this.tg[id]; if (c >= 0 && this.st[c] !== S.Dead && this.st[c] !== S.Gone && Math.hypot(this.px[c] - this.px[id], this.pz[c] - this.pz[id]) < 4.5) continue; }
+      const t = best.members[(this.rnd() * best.members.length) | 0];
+      const dist = Math.hypot(this.px[t] - this.px[id], this.pz[t] - this.pz[id]); if (dist > d.range + 14) continue;
+      const s: Shot = { x: this.px[id], z: this.pz[id], tx: this.px[t] + (this.rnd() - 0.5) * dist * 0.04, tz: this.pz[t] + (this.rnd() - 0.5) * dist * 0.04, t: 0, dur: 0.35 + dist / 32, target: t, from: u.id, dmg: d.missile, stone: d.model === 'slinger', flame: u.flame, bow: !!d.flame };
+      this.shots.push(s); this.newShots.push(s);
+      this.st[id] = S.Throw; this.stT[id] = 0; this.cd[id] = 1; this.am[id] = Math.max(0, this.am[id] - 1);
+      this.hd[id] = Math.atan2(s.tx - s.x, s.tz - s.z);
+    }
+  }
+  // Rajadas: ao comando, a tropa inteira lança junto. Cada homem atrasa um pouco, e uns poucos soltam tarde.
   private missiles() {
     for (const u of this.units) {
-      const d = u.def;
+      const d = u.def; if (u.looseT >= this.time) this.loosing(u);
       const bow = this.bow(d); if (!d.range || !u.fire || u.formation === 'tartaruga' || u.ammo <= 0 || u.gone || u.routing || (u.engaged && !bow) || (this.tick + u.id * 7) % 10) continue;
       if (u.moving && !(bow && u.armed <= 0.1 && u.order.t === 'attack') && (d.kind !== 'horse_archer' || u.order.t === 'move')) continue;
       let best: Unit | null = null, bd = d.range + this.depth(u) / 2 + 6;
@@ -692,18 +709,10 @@ export class Sim {
         if (dist < bd && dist + (v.id === want ? 1000 : 0) < d.range + 22 && Math.abs(wrap(Math.atan2(v.cx - u.cx, v.cz - u.cz) - u.h)) < (u.formation === 'circulo' ? 4 : 1.2)) { bd = dist; best = v; }
       }
       if (!best) continue;
-      const short = d.range < 40, chance = short ? 0.3 : 0.11; let thrown = 0;
-      for (const id of u.members) {
-        if (this.am[id] <= 0 || this.st[id] === S.Fight || this.st[id] === S.Down || this.cd[id] > 0 || this.rnd() > chance || !best.members.length) continue;
-        if (bow) { const c = this.tg[id]; if (c >= 0 && this.st[c] !== S.Dead && this.st[c] !== S.Gone && Math.hypot(this.px[c] - this.px[id], this.pz[c] - this.pz[id]) < 4.5) continue; }
-        const t = best.members[(this.rnd() * best.members.length) | 0];
-        const dist = Math.hypot(this.px[t] - this.px[id], this.pz[t] - this.pz[id]); if (dist > d.range + 14) continue;
-        const s: Shot = { x: this.px[id], z: this.pz[id], tx: this.px[t] + (this.rnd() - 0.5) * dist * 0.04, tz: this.pz[t] + (this.rnd() - 0.5) * dist * 0.04, t: 0, dur: 0.35 + dist / 32, target: t, from: u.id, dmg: d.missile, stone: d.model === 'slinger', flame: u.flame, bow: !!d.flame };
-        this.shots.push(s); this.newShots.push(s);
-        this.st[id] = S.Throw; this.stT[id] = 0; this.cd[id] = short ? 2.2 : u.flame ? 4.7 : 3.6; thrown++; this.am[id] = Math.max(0, this.am[id] - 1);
-        this.hd[id] = Math.atan2(s.tx - s.x, s.tz - s.z);
+      if (this.time >= u.nextT) {
+        u.nextT = this.time + (d.range < 40 ? VOLLEY.short : u.flame ? VOLLEY.flame : VOLLEY.long); u.looseT = this.time + 1.2; u.shotAt = best.id;
+        for (const id of u.members) this.rel[id] = this.time + 0.05 + (this.rnd() < 0.95 ? (this.rnd() + this.rnd()) * 0.2 : 0.45 + this.rnd() * 0.6);
       }
-      if (thrown) u.shotAt = best.id;
       let sum = 0, have = 0; for (const id of u.members) { sum += this.am[id]; if (this.am[id] > 0) have++; }
       u.ammo = sum / Math.max(1, u.members.length); u.armed = have / Math.max(1, u.members.length);
       if (!have) {

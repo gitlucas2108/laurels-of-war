@@ -94,3 +94,13 @@ describe('líder da tropa', () => {
     for (let i = 0; i < 20 * 400 && u.members.length; i++) { s.step(); if (u.members.length && s.st[u.lead] === 4) alone = true; } expect(alone).toBe(false);
   });
 });
+
+describe('rajadas', () => {
+  it.each(['archers', 'velites', 'slingers'])('%s: a maior parte da tropa lança junto, em rajadas ritmadas', type => {
+    const s = new Sim(setup(), [{ type, side: 0, x: 0, z: -230 }, { type: 'libyans', side: 1, x: 0, z: -185 }]), u = s.units[0]; s.started = true; u.skirmish = false; s.units[1].def = { ...s.units[1].def, walk: 0, run: 0 };
+    const T: number[] = []; for (let i = 0; i < 20 * 34; i++) { s.step(); for (const q of s.newShots) if (q.from === 0) T.push(s.time); s.newShots = []; }
+    const start: number[] = []; for (const t of T) if (!start.length || t - start[start.length - 1] > 2) start.push(t);
+    const size = start.map(t => T.filter(q => q >= t && q < t + 0.5).length / u.initial); console.log(type, 'rajadas', start.map(t => t.toFixed(1)).join(' '), 'juntos', size.map(q => (q * 100).toFixed(0) + '%').join(' '));
+    expect(start.length).toBeGreaterThanOrEqual(4); expect(size.reduce((a, q) => a + q, 0) / size.length).toBeGreaterThan(0.9); for (let i = 1; i < start.length; i++) expect(start[i] - start[i - 1]).toBeLessThan(8);
+  });
+});
