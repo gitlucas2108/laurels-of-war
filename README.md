@@ -19,3 +19,9 @@ Jogo original de estratégia, ambientado na Antiguidade, com código e arte pró
 | `tests` | Testes das regras e batalhas completas |
 
 **Conferir mouse e imagens:** com o servidor na porta 5178, `node tests/mouse.check.mjs` e `node tools/foto.mjs`.
+
+## Licença e contribuições
+
+Código disponível para consulta e para execução do jogo sem modificações. Não é software de código aberto. É proibido usar, copiar, modificar ou redistribuir o código para fins pessoais ou comerciais. Sugestões são bem-vindas pelas Issues.
+
+Os termos completos estão na [Licença de Código Visível Laurels of War](LICENSE), e o passo a passo para sugerir uma mudança está em [Como contribuir](CONTRIBUTING.md). A licença vale para o código e a arte deste projeto. O Babylon.js continua com a licença dele, a Apache 2.0.

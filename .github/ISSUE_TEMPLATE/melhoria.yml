@@ -2,11 +2,24 @@ name: Melhoria
 description: Novidade ou mudança no jogo
 labels: [melhoria]
 body:
+  - type: markdown
+    attributes:
+      value: "Descreva o ajuste com detalhes. O dono do projeto avalia e responde aqui antes de qualquer mudança no código. Veja o [guia de contribuição](https://github.com/gitlucas2108/laurels-of-war/blob/main/CONTRIBUTING.md). Esta página é pública: não inclua dados pessoais."
   - type: textarea
     id: resultado
     attributes: { label: Resultado esperado, description: "O que o jogador passa a poder fazer ou ver." }
     validations: { required: true }
   - type: textarea
+    id: detalhes
+    attributes: { label: Detalhes do ajuste, description: "O que muda, onde e por quê. Se já souber, indique a parte do código." }
+    validations: { required: true }
+  - type: textarea
     id: conferir
     attributes: { label: Como conferir }
     validations: { required: true }
+  - type: checkboxes
+    id: licenca
+    attributes:
+      label: Licença
+      options:
+        - { label: "Li o guia de contribuição e aceito que a sugestão seja usada no projeto, conforme o item 3 da licença.", required: true }
