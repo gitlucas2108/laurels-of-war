@@ -1,5 +1,5 @@
 import { View } from './render/scene';
-import { HOLD, TYPES, type Level, type Command, type Formation, type Order } from './sim/sim';
+import { HOLD, TYPES, walls, type Level, type Command, type Formation, type Order } from './sim/sim';
 import { FORESTS, HALF_X, HALF_Z, MUD, PLAZA, YARDS, height } from './sim/terrain';
 import type { Snapshot, ToWorker } from './sim/worker';
 
@@ -13,6 +13,7 @@ const cmd = (c: Command) => post({ m: 'cmd', cmd: c });
 
 const params = new URLSearchParams(location.search);
 let snap: Snapshot | null = null, scale = Number(params.get('homens')) || 120, instant = true, speed = 1, paused = false, playing = false, full = true, confine = true, edgeTurn = true, scenario: 'campo' | 'aldeia' = params.get('cena') === 'aldeia' ? 'aldeia' : 'campo';
+let mercs = params.has('mercenarios');
 let rigor = (['0', '1', '2'].includes(params.get('nivel') ?? '') ? Number(params.get('nivel')) : 1) as Level; // valor fora da lista vira Normal
 // Última linha em que o jogador pode posicionar as tropas antes da batalha.
 const LIMIT = -50;
@@ -34,7 +35,7 @@ const glyphs = new Map<string, Path2D>();
 function glyph(type: string) { const k = TYPES[type].general ? 'general' : TYPES[type].kind; let p = glyphs.get(k); if (!p) { p = new Path2D(); for (const q of ICON[k].matchAll(/ d="([^"]+)"/g)) p.addPath(new Path2D(q[1])); if (k === 'spear') { p.moveTo(21, 17); p.arc(13, 17, 8, 0, 7); } glyphs.set(k, p); } return p; }
 const tone = (v: number) => (v > 0.6 ? '#84b862' : v > 0.35 ? '#e0b04c' : '#d8593f');
 const KIND: Record<string, string> = { light: 'infantaria leve', heavy: 'infantaria', spear: 'lanceiros', cavalry: 'cavalaria', horse_archer: 'cavalaria leve' };
-const FORM: Record<string, string> = { linha: 'Linha', cerrada: 'Cerrada', aberta: 'Aberta', lancas: 'Muro de lanças', cunha: 'Cunha', tartaruga: 'Tartaruga', circulo: 'Círculo' };
+const FORM: Record<string, string> = { linha: 'Linha', cerrada: 'Cerrada', aberta: 'Aberta', lancas: 'Falange', cunha: 'Cunha', tartaruga: 'Tartaruga', circulo: 'Círculo' };
 const mine = () => (snap ? snap.units.filter(u => u.side === 0 && !u.gone) : []);
 const chosen = () => mine().filter(u => sel.has(u.id) && !u.routing);
 
@@ -69,7 +70,7 @@ document.querySelectorAll<HTMLButtonElement>('#time button').forEach(b => (b.onc
 const ids = () => chosen().map(u => u.id);
 const ACTIONS: { id: string; label: string; key: string; tip: string; show: (us: U[]) => boolean; run: () => void; on?: (us: U[]) => boolean }[] = [
   ...(['linha', 'cerrada', 'aberta', 'lancas', 'cunha', 'tartaruga', 'circulo'] as Formation[]).map((f, i) => ({
-    id: f, label: FORM[f], key: 'ZXCVBNM'[i], tip: ['Formação equilibrada', 'Mais defesa, mais lenta', 'Reduz perdas por projéteis', 'Barreira de lanças: forte de frente, frágil nos flancos', 'Concentra a carga', 'Teto de escudos contra projéteis: lenta e fraca de perto', 'Cavaleiros giram enquanto lançam e ficam difíceis de acertar'][i],
+    id: f, label: FORM[f], key: 'ZXCVBNM'[i], tip: ['Formação equilibrada', 'Mais defesa, mais lenta', 'Reduz perdas por projéteis', 'Lanças longas à frente: quase não cede de frente, mas é lenta e frágil nos flancos', 'Concentra a carga', 'Teto de escudos contra projéteis: lenta e fraca de perto', 'Cavaleiros giram enquanto lançam e ficam difíceis de acertar'][i],
     show: (us: U[]) => us.some(u => TYPES[u.type].formations.includes(f)), on: (us: U[]) => us.every(u => u.formation === f), run: () => cmd({ c: 'formation', units: ids(), f }),
   })),
   { id: 'relieve', label: 'Revezar linhas', key: 'Y', tip: 'A tropa cansada recua e a descansada logo atrás assume', show: us => us.some(u => ['heavy', 'spear'].includes(TYPES[u.type].kind)), run: () => cmd({ c: 'relieve', units: ids() }) },
@@ -78,14 +79,14 @@ const ACTIONS: { id: string; label: string; key: string; tip: string; show: (us:
   { id: 'skirmish', label: 'Fustigar', key: 'K', tip: 'Recua sozinha quando o inimigo se aproxima, para não lutar corpo a corpo', show: us => us.some(u => TYPES[u.type].range > 40), on: us => us.some(u => u.skirmish), run: () => cmd({ c: 'skirmish', units: ids(), on: !chosen().some(u => u.skirmish) }) },
   { id: 'rally', label: 'Reunir tropas', key: 'O', tip: 'O general anima quem está perto e pode deter uma fuga. Precisa de 90 s para repetir', show: us => us.some(u => u.rally === 0), run: () => cmd({ c: 'rally', units: ids() }) },
   { id: 'cry', label: 'Grito de guerra', key: 'U', tip: 'Anima a tropa e abala os inimigos próximos. Precisa de 75 s para repetir', show: us => us.some(u => u.cry === 0), run: () => cmd({ c: 'cry', units: ids() }) },
-  { id: 'guard', label: 'Guardar posição', key: 'J', tip: 'Luta sem avançar, sem perseguir e sem atacar por conta própria', show: () => true, on: us => us.every(u => u.guard), run: () => cmd({ c: 'guard', units: ids(), on: !chosen().every(u => u.guard) }) },
+  { id: 'shields', label: 'Escudo', key: 'P', tip: 'Luta na defesa: resiste mais de frente, sem avançar nem perseguir, mas ataca menos. A infantaria de escudo grande cerra a fileira, anda devagar e não lança. Flancos e costas seguem frágeis', show: () => true, on: us => us.every(u => u.shields), run: () => { const on = !chosen().every(u => u.shields); cmd({ c: 'shields', units: ids(), on }); say(on ? 'Escudos erguidos: a tropa luta na defesa.' : 'Escudos em posição normal.'); } },
   { id: 'fire', label: 'Lançar à vontade', key: 'F', tip: 'Desligue para poupar os projéteis', show: us => us.some(u => TYPES[u.type].range > 0), on: us => us.some(u => u.fire), run: () => cmd({ c: 'fire', units: ids(), on: !chosen().some(u => u.fire) }) },
   { id: 'flame', label: 'Flechas incendiárias', key: 'I', tip: 'Ferem mais e derrubam a moral, mas acertam menos e demoram mais para recarregar', show: us => us.some(u => TYPES[u.type].flame), on: us => us.filter(u => TYPES[u.type].flame).every(u => u.flame), run: () => { const on = !chosen().filter(u => TYPES[u.type].flame).every(u => u.flame); cmd({ c: 'flame', units: ids(), on }); say(on ? 'Flechas incendiárias preparadas.' : 'Flechas comuns preparadas.'); } },
   { id: 'hold', label: 'Parar', key: 'H', tip: 'Mantém a posição', show: () => true, run: () => cmd({ c: 'order', units: ids(), order: { t: 'hold' } }) },
 ];
-const spacing = (u: U) => { const cav = TYPES[u.type].mass > 2 ? 1.5 : 1; return ({ linha: 1.25, cerrada: 0.95, aberta: 2.6, lancas: 0.95, cunha: 1.5, tartaruga: 0.82, circulo: 1.9 } as Record<string, number>)[u.formation] * cav; };
+const spacing = (u: U) => { if (u.shields && walls(TYPES[u.type])) return 0.92; const cav = TYPES[u.type].mass > 2 ? 1.5 : 1; return ({ linha: 1.25, cerrada: 0.95, aberta: 2.6, lancas: 0.95, cunha: 1.5, tartaruga: 0.82, circulo: 1.9 } as Record<string, number>)[u.formation] * cav; };
 // Distância entre as fileiras, para desenhar onde cada soldado vai ficar.
-const depthGap = (u: U) => (({ linha: 1.5, cerrada: 1.1, aberta: 2.6, lancas: 1.15, cunha: 1.6, tartaruga: 0.86, circulo: 1.9 } as Record<string, number>)[u.formation] ?? 1.5) * (TYPES[u.type].mass > 2 ? 2 : 1);
+const depthGap = (u: U) => u.shields && walls(TYPES[u.type]) ? 1 : (({ linha: 1.5, cerrada: 1.1, aberta: 2.6, lancas: 1.15, cunha: 1.6, tartaruga: 0.86, circulo: 1.9 } as Record<string, number>)[u.formation] ?? 1.5) * (TYPES[u.type].mass > 2 ? 2 : 1);
 // Correr vale na hora para a ordem em curso e continua valendo para as próximas.
 function setRun(on: boolean) { runMode = on; cmd({ c: 'run', units: ids(), on }); refresh(); }
 // Distribui as unidades: em bloco, mantendo as posições relativas, ou ao longo da linha arrastada.
@@ -390,7 +391,7 @@ const SPEECH = {
 };
 function begin() {
   sel.clear(); groups.clear(); view.reset(); snap = null; playing = true; $('modal').className = ''; orderKey = 'x'; $('log').innerHTML = '';
-  post({ m: 'init', setup: { scale: scenario === 'aldeia' ? Math.round(scale * 1.35) : scale, seed: Number(params.get('semente')) || (Math.random() * 1e9) | 0, instant, player: 0, scene: scenario, level: scenario === 'aldeia' ? undefined : rigor } }); setSpeed(1); view.setVillage(scenario === 'aldeia');
+  post({ m: 'init', setup: { scale: scenario === 'aldeia' ? Math.round(scale * 1.35) : scale, seed: Number(params.get('semente')) || (Math.random() * 1e9) | 0, instant, player: 0, scene: scenario, level: scenario === 'aldeia' ? undefined : rigor, mercs: scenario === 'campo' && mercs } }); setSpeed(1); view.setVillage(scenario === 'aldeia');
   document.documentElement.style.setProperty('--pun', scenario === 'aldeia' ? '#c0a45e' : '#9a62c4'); $('speech').hidden = false; $('speech').textContent = SPEECH[scenario][(Math.random() * SPEECH[scenario].length) | 0];
   view.target.set(0, 0, -130); view.yaw = 0; view.pitch = 0.42; view.dist = 105; view.pitch = 0.36;
   const wait = setInterval(() => { if (snap) { clearInterval(wait); buildCards(); refresh(); } }, 30);
@@ -401,7 +402,8 @@ function menu() {
   const opt = (v: number, t: string) => `<button data-s="${v}" class="${scale === v ? 'on' : ''}">${t}</button>`;
   m.innerHTML = `<div class="sheet"><h1>LAURELS OF WAR</h1><p>Protótipo de batalha.</p>
   <h2>Batalha</h2><div class="row" id="scene"><button data-c="aldeia">Assalto à aldeia</button><button data-c="campo">Campo aberto</button></div><p id="about"></p>
-  <div id="levels"><h2>Dificuldade</h2><div class="row">${['Fácil', 'Normal', 'Difícil'].map((t, i) => `<button data-l="${i}">${t}</button>`).join('')}</div><p id="levelhint"></p></div>
+  <div id="levels"><h2>Dificuldade</h2><div class="row">${['Fácil', 'Normal', 'Difícil'].map((t, i) => `<button data-l="${i}">${t}</button>`).join('')}</div><p id="levelhint"></p>
+  <h2>Mercenários</h2><div class="row" id="mercs"><button data-v="0">Só tropas romanas</button><button data-v="1">Contratar hoplitas gregos</button></div><p>Os hoplitas entram no lugar de um batalhão de triários. Só eles formam a falange no seu exército.</p></div>
   <h2>Tamanho da batalha</h2><div class="row" id="size">${opt(70, 'Pequena')}${opt(120, 'Média')}${opt(165, 'Grande')}</div>
   <h2>Comando</h2><div class="row" id="mode"><button data-i="1" class="${instant ? 'on' : ''}">Imediato</button><button data-i="0" class="${instant ? '' : 'on'}">Com mensageiros</button></div><p id="hint"></p>
   <h2>Tela</h2><div class="row" id="screen"><button data-f="1" class="${full ? 'on' : ''}">Tela cheia</button><button data-f="0" class="${full ? '' : 'on'}">Janela</button></div>
@@ -412,6 +414,7 @@ function menu() {
   <button class="go">Preparar o exército</button></div>`;
   const levels = () => { m.querySelectorAll<HTMLElement>('#levels button').forEach(q => q.classList.toggle('on', Number(q.dataset.l) === rigor)); $('levelhint').textContent = ['Inimigo em menor número, com menos moral e defesa. O general dele demora a reagir.', 'Forças parecidas. O inimigo cede mais cedo e demora a perceber seus flancos abertos.', 'Inimigo com força total, em leve vantagem numérica, e um general que explora cada brecha.'][rigor]; }; levels();
   m.querySelectorAll<HTMLButtonElement>('#levels button').forEach(b => (b.onclick = () => { rigor = Number(b.dataset.l) as Level; levels(); }));
+  const hire = () => m.querySelectorAll<HTMLButtonElement>('#mercs button').forEach(b => { b.classList.toggle('on', (b.dataset.v === '1') === mercs); b.onclick = () => { mercs = b.dataset.v === '1'; hire(); }; }); hire();
   const about = () => { $('levels').hidden = scenario === 'aldeia'; m.querySelectorAll<HTMLElement>('#scene button').forEach(q => q.classList.toggle('on', q.dataset.c === scenario)); const N = scenario === 'aldeia' ? [590, 1000, 1380] : [1700, 2900, 4000]; $('about').textContent = (scenario === 'aldeia' ? 'Ligúria, 238 a.C. Um general, dois batalhões de hastados e um de vélites atacam uma aldeia fictícia. Na praça, os defensores não fogem. Boa para começar.' : 'Um exército consular enfrenta uma força de Cartago em um campo fictício da Apúlia, nas Guerras Púnicas. O general inimigo muda de plano a cada partida.') + ` Homens em campo, conforme o tamanho: cerca de ${N.map(q => q.toLocaleString('pt-BR')).join(', ')}.`; }; about();
   m.querySelectorAll<HTMLButtonElement>('#scene button').forEach(b => (b.onclick = () => { scenario = b.dataset.c as typeof scenario; about(); }));
   const opts: Record<string, [() => boolean, (v: boolean) => void]> = { confine: [() => confine, v => (confine = v)], edge: [() => edgeTurn, v => (edgeTurn = v)], gfx: [() => !view.light, v => (view.light = !v)] };
