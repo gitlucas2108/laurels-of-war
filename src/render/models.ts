@@ -348,6 +348,6 @@ export function treeModel(kind: number, simple: boolean): Tree {
   return { trunk: g.data(), leaves: f.data() };
 }
 export function grassModel(layer: number): VertexData {
-  const f = new Leaves(); r = 5; for (let k = 0; k < 4; k++) { const a = k * 0.785 + 0.3, c = Math.cos(a), s = Math.sin(a), b = f.p.length / 3, o = (k % 2 ? 1 : -1) * (k < 2 ? 0.16 : 0.34), h = layer === LEAF.reed ? 0.62 : 0.36; for (const [x, y] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { f.p.push(c * x * 0.72 - s * o, y * h, s * x * 0.72 + c * o); f.n.push(0, 1, 0); f.m.push(layer, x * 0.5 + 0.5, y, 0.5 + y * 0.5); } f.i.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  const f = new Leaves(); r = 5; for (let k = 0; k < 3; k++) { const a = k * 1.047 + 0.3, c = Math.cos(a), s = Math.sin(a), b = f.p.length / 3, o = (k % 2 ? 1 : -1) * (k < 2 ? 0.16 : 0.34), h = layer === LEAF.reed ? 0.62 : 0.36; for (const [x, y] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { f.p.push(c * x * 0.72 - s * o, y * h, s * x * 0.72 + c * o); f.n.push(0, 1, 0); f.m.push(layer, x * 0.5 + 0.5, y, 0.5 + y * 0.5); } f.i.push(b, b + 1, b + 2, b, b + 2, b + 3); }
   return f.data();
 }

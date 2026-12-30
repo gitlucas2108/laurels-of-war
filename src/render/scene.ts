@@ -34,7 +34,7 @@ ST.depthFragmentShader = SH.depthFS; ST.dustVertexShader = SH.dustVS; ST.dustFra
 export const TEAM: [number, number, number][] = [[0.7, 0.115, 0.08], [0.4, 0.21, 0.4]];
 const SUN = new Vector3(0.6, -0.56, 0.4).normalize();
 const FOG = new Vector3(0.40, 0.49, 0.62);
-const GRASS_R = 56, SUN_R = 42;
+const GRASS_R = 48, SUN_R = 42;
 export const roadAt = (x: number) => -46 + 46 * Math.sin(x * 0.007) + 14 * Math.sin(x * 0.021);
 // Quanto o pasto está seco, de 0 a 1.
 const dryAt = (x: number, z: number) => { const v = noise(x / 55 + 3, z / 55 + 3) * 0.55 + noise(x / 20, z / 20) * 0.35 + noise(x / 5, z / 5) * 0.12, k = Math.max(0, Math.min(1, (v - 0.4) / 0.4)); return k * k * (3 - 2 * k); };
@@ -107,10 +107,12 @@ export class View {
     const list = [...this.shadeNear.values()].map(b => b.mesh); t.renderList = list; t.setMaterialForRendering(list, m);
     for (const l of this.lamps) l.setTexture('sunMap', t);
   }
+  private lit = false; private beat = false;
   private aimSun() {
     const c = this.cam.position, F = this.cam.getDirection(Vector3.Forward()), l = Math.hypot(F.x, F.z) || 1, high = c.y - height(c.x, c.z), on = !this.light && high < 28, s = this.sunMap, L = this.scene.customRenderTargets, has = L.includes(s);
-    if (on && !has) L.push(s); else if (!on && has) L.splice(L.indexOf(s), 1);
-    if (on) {
+    // O mapa é refeito um quadro sim, outro não: a diferença não se vê e o custo cai pela metade.
+    const now = on && (!this.lit || (this.beat = !this.beat)); this.lit = on; if (now && !has) L.push(s); else if (!now && has) L.splice(L.indexOf(s), 1);
+    if (now) {
       const x = Math.round(c.x + (F.x / l) * SUN_R * 0.8), z = Math.round(c.z + (F.z / l) * SUN_R * 0.8); this.sunCam.position.set(x - SUN.x * 130, height(x, z) - SUN.y * 130, z - SUN.z * 130); this.sunCam.setTarget(new Vector3(x, height(x, z), z));
       const m = this.sunCam.getViewMatrix(true).multiply(this.sunCam.getProjectionMatrix(true)); for (const q of this.lamps) q.setMatrix('sunVP', m);
     }
@@ -138,6 +140,7 @@ export class View {
         const x = (i - X / 2) * s, z = (j - Z / 2) * s, e = far ? 20 : 2.5; p.push(x, H(x, z), z);
         nv.set(H(x - e, z) - H(x + e, z), 2 * e, H(x, z - e) - H(x, z + e)).normalize(); n.push(nv.x, nv.y, nv.z);
         let f = 0, w = 0; if (!far) for (const [a, b] of [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]]) { if (inForest(x + a, z + b)) f += 0.2; if (inMud(x + a, z + b)) w += 0.2; }
+        if (far) { f = noise(x / 83, z / 83) * 0.66 + noise(x / 190 + 5, z / 190) * 0.34; w = dryAt(x, z); } // mata e pasto seco ao longe
         c.push(f, w, far ? 1 : 0, noise(x / 90 + 40, z / 90) * 0.6 + noise(x / 30 + 9, z / 30) * 0.4);
         if (i < X && j < Z && !(far && Math.abs(x + s / 2) < 640 && Math.abs(z + s / 2) < 540)) { const a = j * (X + 1) + i; idx.push(a, a + X + 1, a + 1, a + 1, a + X + 1, a + X + 2); }
       }
@@ -206,9 +209,9 @@ export class View {
   // Capim denso só perto da câmera; muda de lugar conforme ela anda.
   private growGrass() {
     const F = this.cam.getDirection(Vector3.Forward()), c = this.cam.position, high = c.y - height(c.x, c.z), on = high < 40; for (const b of this.grass) b.mesh.setEnabled(on); if (!on) return;
-    const l = Math.hypot(F.x, F.z) || 1, x0 = c.x + (F.x / l) * 34, z0 = c.z + (F.z / l) * 34; for (const m of this.leafMats) m.setVector4('focus', new Vector4(this.grassAt.x, 0, this.grassAt.z, GRASS_R));
+    const l = Math.hypot(F.x, F.z) || 1, x0 = c.x + (F.x / l) * 28, z0 = c.z + (F.z / l) * 28; for (const m of this.leafMats) m.setVector4('focus', new Vector4(this.grassAt.x, 0, this.grassAt.z, GRASS_R));
     if (Math.hypot(x0 - this.grassAt.x, z0 - this.grassAt.z) < 7) return; this.grassAt = { x: x0, z: z0 }; for (const m of this.leafMats) m.setVector4('focus', new Vector4(x0, 0, z0, GRASS_R));
-    const s = this.light ? 1.7 : 0.9, R = GRASS_R, q = this.row; for (const b of this.grass) b.n = 0;
+    const s = this.light ? 1.7 : 1, R = GRASS_R, q = this.row; for (const b of this.grass) b.n = 0;
     for (let j = Math.floor((z0 - R) / s); j <= (z0 + R) / s; j++) for (let i = Math.floor((x0 - R) / s); i <= (x0 + R) / s; i++) {
       const x = (i + hash(i, j, 1)) * s, z = (j + hash(i, j, 2)) * s, h = hash(i, j, 3); if ((x - x0) ** 2 + (z - z0) ** 2 > R * R || noise(x / 9 + 50, z / 9) < 0.16 + h * 0.2) continue;
       if (inMud(x, z) || Math.abs(z - roadAt(x)) < 3.6 || (h < 0.6 && inForest(x, z))) continue;
@@ -297,7 +300,7 @@ export class View {
         const ph = A[j + 5] + (B[j + 5] - A[j + 5]) * k, sT = st === A[j + 3] && B[j + 4] >= A[j + 4] ? A[j + 4] + (B[j + 4] - A[j + 4]) * k : B[j + 4];
         const t = TEAM[u.side], sd = 0.02 + this.seed[i] * 0.97, horse = TYPES[u.type].mass > 2, tone = 0.86 + sd * 0.28, e = 0.8, gx = (height(x + e, z) - height(x - e, z)) / 1.6, gz = (height(x, z + e) - height(x, z - e)) / 1.6;
         const kind = TYPES[u.type].model, model = (kind === 'legionary' || kind === 'hastatus') && (i === 0 || this.owner[i - 1] !== this.owner[i]) ? 'centurion' : kind, sel = this.selected.has(u.id) && st !== 4 ? 1 : 0, d2 = dx * dx + dz * dz + dy * dy;
-        const n1 = this.light ? 22 : 40, n2 = this.light ? 60 : 115, b = (d2 > 240 * 240 ? this.dots : d2 > n2 * n2 ? this.tiny : d2 < n1 * n1 ? this.near : this.far).get(model)!;
+        const n1 = this.light ? 20 : 27, n2 = this.light ? 55 : 95, b = (d2 > 240 * 240 ? this.dots : d2 > n2 * n2 ? this.tiny : d2 < n1 * n1 ? this.near : this.far).get(model)!;
         const row = this.row; row[0] = x; row[1] = y; row[2] = z; row[3] = A[j + 2] + dh * k; row[4] = st; row[5] = sT; row[6] = ph; row[7] = horse ? -sd : sd; row[8] = t[0] * tone; row[9] = t[1] * tone; row[10] = t[2] * tone; row[11] = sel; row[12] = 0.95 + sd * 0.1; row[13] = gx; row[14] = gz; row[15] = 0;
         if (st !== 4 && (sel || u.id === this.over)) { // de longe a marca cresce um pouco, para continuar visível
           const o = u.id === this.over && !sel ? this.overTint : null, far = Math.sqrt(d2), s = (horse ? 2.5 : 1.35) + far * 0.004;
