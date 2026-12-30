@@ -276,6 +276,10 @@ export class View {
     if (v.z < 0 || v.z > 1) return null; return { x: v.x * k, y: v.y * k, d: Vector3.Distance(this.cam.position, new Vector3(x, y, z)) };
   }
 
+  // Centro de cada tropa como está desenhada neste quadro: x, z e homens de pé. O estandarte e o nome seguem este ponto.
+  private mid = new Float32Array(0);
+  centre(u: { id: number; x: number; z: number }): { x: number; z: number } { const n = this.mid[u.id * 3 + 2]; return n > 0 ? { x: this.mid[u.id * 3] / n, z: this.mid[u.id * 3 + 1] / n } : u; }
+
   frame(dtReal: number) {
     const dt = this.paused ? 0 : dtReal * this.speed; this.time += dtReal; this.updateCamera();
     const cp = this.cam.position;
@@ -289,10 +293,12 @@ export class View {
     const c = this.cur, p = this.prev;
     if (c && p) {
       const k = Math.min(1, (performance.now() - this.at) / this.span), A = p.men, B = c.men, hf = Math.tan(this.cam.fov / 2) * 1.15, asp = this.engine.getAspectRatio(this.cam);
+      const M = (this.mid = this.mid.length === c.units.length * 3 ? this.mid.fill(0) : new Float32Array(c.units.length * 3));
       for (let i = 0, j = 0; i < this.owner.length; i++, j += STRIDE) {
         const st = B[j + 3]; if (st === 7) continue;
         const u = c.units[this.owner[i]]; if (!u.visible && st !== 4) continue;
         const x = A[j] + (B[j] - A[j]) * k, z = A[j + 1] + (B[j + 1] - A[j + 1]) * k, y = height(x, z);
+        if (st !== 4) { const o = this.owner[i] * 3; M[o] += x; M[o + 1] += z; M[o + 2]++; }
         const dx = x - cp.x, dy = y + 1 - cp.y, dz = z - cp.z, zf = dx * F.x + dy * F.y + dz * F.z;
         if (zf < -4) continue;
         const lx = Math.abs(dx * R.x + dy * R.y + dz * R.z), ly = Math.abs(dx * U.x + dy * U.y + dz * U.z);
@@ -319,7 +325,7 @@ export class View {
       }
       for (const u of c.units) if (!u.gone && u.visible && !u.routing) {
         // O estandarte do general é maior e dourado.
-        const boss = TYPES[u.type].general, x = u.x, z = u.z, t = boss ? [1.25, 0.86, 0.3] : TEAM[u.side], row = [x, height(x, z), z, u.h, -1, 0, 0, 0.3, t[0], t[1], t[2], this.selected.has(u.id) ? 1 : 0, boss ? 1.6 : 1, 0, 0, 0];
+        const boss = TYPES[u.type].general, { x, z } = this.centre(u), t = boss ? [1.25, 0.86, 0.3] : TEAM[u.side], row = [x, height(x, z), z, u.h, -1, 0, 0, 0.3, t[0], t[1], t[2], this.selected.has(u.id) ? 1 : 0, boss ? 1.6 : 1, 0, 0, 0];
         (u.side ? this.foeFlags[this.village ? 1 : 0] : this.flags).add(...row); this.flagShade.add(...row);
       }
     }

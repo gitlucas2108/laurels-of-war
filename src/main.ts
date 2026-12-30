@@ -130,7 +130,7 @@ const CUR = {
 };
 function unitAt(x: number, y: number, side = -1): U | null {
   if (!snap) return null;
-  for (const u of snap.units) if (!u.gone && u.visible && (side < 0 || u.side === side)) { const p = view.project(u.x, height(u.x, u.z) + 5.6, u.z); if (p && Math.abs(p.x - x) < 17 && y > p.y - 18 && y < p.y + 5) return u; }
+  for (const u of snap.units) if (!u.gone && u.visible && (side < 0 || u.side === side)) { const c = view.centre(u), p = view.project(c.x, height(c.x, c.z) + 5.6, c.z); if (p && Math.abs(p.x - x) < 17 && y > p.y - 18 && y < p.y + 5) return u; }
   const i = view.unitUnder(x, y, side); return i < 0 ? null : snap.units[i];
 }
 // No meio da luta as tropas se misturam: com uma tropa sua escolhida, clicar nela mesma
@@ -369,7 +369,7 @@ function drawOverlay(dt: number) {
   const aimers = shooters(); if (aimers.length && aimers.length <= 3) for (const u of aimers) { const R = TYPES[u.type].range + 5; octx.setLineDash([7, 7]); line(Array.from({ length: 25 }, (_, i) => { const a = u.h + (i / 24 - 0.5) * 2.3; return [u.x + Math.sin(a) * R, u.z + Math.cos(a) * R] as [number, number]; }), 'rgba(125,255,90,.5)', 1.5); octx.setLineDash([]); }
   pings = pings.filter(p => (p.t -= dt) > 0); for (const p of pings) { const R = 3 + (1 - p.t) * 5; octx.globalAlpha = p.t; line(Array.from({ length: 17 }, (_, i) => [p.x + Math.cos(i * 0.3927) * R, p.z + Math.sin(i * 0.3927) * R] as [number, number]), p.hostile ? '#ff6a4a' : '#ffe3a0', 2.5); octx.globalAlpha = 1; }
   // Flâmulas: tipo da tropa, homens e moral. A do general é dourada, maior e tem nome.
-  const list = snap.units.filter(u => !u.gone && u.visible).map(u => ({ u, p: view.project(u.x, height(u.x, u.z) + (TYPES[u.type].general ? 7.4 : 4.9), u.z) })).filter(q => q.p && q.p.d < 800).sort((a, b) => Number(!!TYPES[a.u.type].general) - Number(!!TYPES[b.u.type].general) || b.p!.d - a.p!.d);
+  const list = snap.units.filter(u => !u.gone && u.visible).map(u => { const c = view.centre(u); return { u, p: view.project(c.x, height(c.x, c.z) + (TYPES[u.type].general ? 7.4 : 4.9), c.z) }; }).filter(q => q.p && q.p.d < 800).sort((a, b) => Number(!!TYPES[a.u.type].general) - Number(!!TYPES[b.u.type].general) || b.p!.d - a.p!.d);
   for (const { u, p } of list) {
     const boss = !!TYPES[u.type].general, s = sel.has(u.id) || hover?.id === u.id, w = boss ? 38 : 25, H1 = boss ? 38 : 27, x = p!.x - w / 2, y = p!.y - H1 - 6, base = u.side ? (village() ? ['#93804f', '#5c4b28'] : ['#6b3f8c', '#43235c']) : ['#a83226', '#6d1710'];
     octx.globalAlpha = u.routing ? 0.75 : s || boss ? 1 : 0.9; const g = octx.createLinearGradient(0, y, 0, y + H1); g.addColorStop(0, u.routing ? '#eee6d6' : boss ? '#ffe08a' : base[0]); g.addColorStop(1, u.routing ? '#c9bfa9' : boss ? '#c98f2c' : base[1]);
