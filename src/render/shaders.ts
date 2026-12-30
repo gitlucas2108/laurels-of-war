@@ -67,11 +67,11 @@ void main(){
   vec3 elbow = vec3(piv.x, piv.y-0.24, 0.0);
   if(tag > 0.5 && tag < 2.5){
     float s = tag < 1.5 ? 1.0 : -1.0, a = s*sw*amp + s*fight*(0.28+hit*0.12) + s*lead*foot*(0.09+0.13*fract(seed*9.0))*(1.0-fight), fl = foot*(0.06+0.12*step(0.0,-s*lead)) + max(0.0,-cos(ph)*s)*(walk*0.7+run*1.5) + run*0.25;
-    vec3 k = vec3(piv.x, piv.y-0.41, 0.0); if(p.y < k.y+0.04){ p = rx(p-k,fl)+k; n = rx(n,fl); }
+    vec3 k = vec3(piv.x, piv.y-0.41, 0.0); fl *= 1.0-smoothstep(k.y-0.05,k.y+0.07,p.y); p = rx(p-k,fl)+k; n = rx(n,fl);
     p = rx(p-piv,a)+piv; n = rx(n,a); float o = -s*foot*(0.05+0.05*fract(seed*5.0)); p = rz(p-piv,o)+piv; }
   else if(tag < 0.5 && being > 0.5 && horse < 0.5 && p.y < 0.86){ // o saiote acompanha as coxas
     float sd = clamp(-p.x*9.0,-1.0,1.0), a = sd*sw*amp + sd*fight*(0.28+hit*0.12) + sd*lead*foot*(0.09+0.13*fract(seed*9.0))*(1.0-fight); p.z += (p.y-0.86)*sin(a)*0.85; p.x *= 1.0+foot*0.12*(0.86-p.y)/0.3; p.z *= 1.0+(walk*0.1+run*0.25)*(0.86-p.y)/0.3; }
-  else if(tag > 2.5 && tag < 3.5){ if(p.y < elbow.y+0.05){ p = rx(p-elbow,el)+elbow; n = rx(n,el); } p = rx(p-piv,arm)+piv; n = rx(n,arm); }
+  else if(tag > 2.5 && tag < 3.5){ float eb = el*(1.0-smoothstep(elbow.y-0.05,elbow.y+0.06,p.y)); p = rx(p-elbow,eb)+elbow; n = rx(n,eb); p = rx(p-piv,arm)+piv; n = rx(n,arm); }
   else if(tag > 3.5 && tag < 4.5){ float a = (fract(seed*53.0)-0.5)*0.16*foot -0.16*fight - 0.34*brace - sw*amp*0.12 + idle*0.5 - block*0.55 - thr*0.35 - cheer*0.35; a = mix(a,-1.62+(seed-0.5)*0.12,shell); p = rx(p-piv,a)+piv; n = rx(n,a); }
   else if(tag > 4.5 && tag < 8.5){
     float o = tag < 5.5 ? 0.0 : tag < 6.5 ? mix(3.14,0.5,run) : tag < 7.5 ? mix(1.57,3.3,run) : mix(4.71,3.7,run), hind = step(6.5,tag);
