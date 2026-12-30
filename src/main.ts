@@ -343,7 +343,7 @@ function begin() {
 function menu() {
   playing = false; release(); const m = $('modal'); m.className = 'show';
   const opt = (v: number, t: string) => `<button data-s="${v}" class="${scale === v ? 'on' : ''}">${t}</button>`;
-  m.innerHTML = `<div class="sheet"><h1>IMPERATOR</h1><p>Protótipo de batalha. Um exército consular romano enfrenta uma força de Cartago em um campo fictício da Apúlia, na época das Guerras Púnicas. O general inimigo escolhe um plano diferente a cada partida.</p>
+  m.innerHTML = `<div class="sheet"><h1>LAURELS OF WAR</h1><p>Protótipo de batalha. Um exército consular romano enfrenta uma força de Cartago em um campo fictício da Apúlia, na época das Guerras Púnicas. O general inimigo escolhe um plano diferente a cada partida.</p>
   <h2>Tamanho da batalha</h2><div class="row" id="size">${opt(70, 'Cerca de 1.700')}${opt(120, 'Cerca de 2.900')}${opt(165, 'Cerca de 4.000')}</div>
   <h2>Comando</h2><div class="row" id="mode"><button data-i="1" class="${instant ? 'on' : ''}">Imediato</button><button data-i="0" class="${instant ? '' : 'on'}">Com mensageiros</button></div><p id="hint"></p>
   <h2>Tela</h2><div class="row" id="screen"><button data-f="1" class="${full ? 'on' : ''}">Tela cheia</button><button data-f="0" class="${full ? '' : 'on'}">Janela</button></div>
