@@ -60,13 +60,13 @@ export class View {
   private mats: ShaderMaterial[] = []; private time = 0;
   private near = new Map<string, Batch>(); private far = new Map<string, Batch>(); private shade = new Map<string, Batch>(); private shadeNear = new Map<string, Batch>(); private tiny = new Map<string, Batch>();
   private dots = new Map<string, Batch>(); private grass: Batch[] = []; private leafMats: ShaderMaterial[] = []; private grassAt = { x: 1e9, z: 1e9 }; private row = new Float32Array(16); light = false;
-  private flags: Batch; private foeFlags: Batch[]; private flagShade: Batch; private darts: Batch; private arrows: Batch; private burns: { x: number; z: number; t: number }[] = []; private stones: Batch; private dust: Batch; private dustMat!: ShaderMaterial;
+  private flags!: Batch; private foeFlags!: Batch[]; private flagShade!: Batch; private darts!: Batch; private arrows!: Batch; private burns: { x: number; z: number; t: number }[] = []; private stones!: Batch; private dust!: Batch; private dustMat!: ShaderMaterial;
   private prev: Snapshot | null = null; private cur: Snapshot | null = null; private at = 0; private span = 50;
   private owner: Uint16Array = new Uint16Array(0); private seed: Float32Array = new Float32Array(0);
   private shots: { x: number; z: number; tx: number; tz: number; dur: number; t: number; stone: boolean; flame?: boolean; bow?: boolean }[] = [];
   private puffs: { x: number; y: number; z: number; t: number; life: number; s: number }[] = [];
   private sunCam!: FreeCamera; private sunMap!: RenderTargetTexture; private lamps: ShaderMaterial[] = [];
-  private marks: Batch; private soilMat!: ShaderMaterial; private hamlet: Batch[] = []; private village = false;
+  private marks!: Batch; private soilMat!: ShaderMaterial; private hamlet: Batch[] = []; private village = false;
   // Tropa sob o cursor e a cor da sua marca no chão.
   over = -1; overTint: [number, number, number, number] = [1, 1, 1, 0.3];
   selected = new Set<number>(); speed = 1; paused = false; drawn = 0;
@@ -76,15 +76,13 @@ export class View {
     this.scene = new Scene(this.engine); this.scene.clearColor = new Color4(0.62, 0.7, 0.8, 1);
     this.scene.skipPointerMovePicking = true; this.scene.autoClear = true; this.scene.detachControl();
     this.cam = new FreeCamera('cam', new Vector3(0, 60, -260), this.scene); this.cam.minZ = 0.8; this.cam.maxZ = 3600; this.cam.fov = 0.82;
-
-    const gear = gearTexture(this.scene), man = this.material('soldier', false, 'gear', gear), sh = this.material('soldier', true, 'gear', gear);
-    this.ground(); this.sky(); this.scenery(man, sh);
-    const plain = new Set(Object.values(TYPES).map(t => t.model)); // Lotes pequenos travam a placa de vídeo: os dos líderes têm o mesmo tamanho dos outros.
-    for (const k of new Set([...plain, ...Object.values(TYPES).map(t => t.leader)])) {
-      this.near.set(k, new Batch(this.mesh(M.soldierModel(k, 0), man), 1400));
-      const tiny = M.soldierModel(k, 2), mini = M.miniModel(k); if (plain.has(k)) { this.dots.set(k, new Batch(this.mesh(mini, man), 5000)); this.shade.set(k, new Batch(this.mesh(mini, sh, 1), 5000)); } this.tiny.set(k, new Batch(this.mesh(tiny, man), 5000));
-      this.far.set(k, new Batch(this.mesh(M.soldierModel(k, 1), man), 2500)); this.shadeNear.set(k, new Batch(this.mesh(tiny, sh, 1), 2000));
-    }
+    this.scene.activeCamera = this.cam; window.addEventListener('resize', () => this.engine.resize());
+  }
+  // Monta o cenário em etapas, para a tela de abertura mostrar o progresso.
+  async load(types: string[], step: (text: string, part: number) => Promise<void>) {
+    await step('Pintando escudos e armaduras', 0.05); const gear = await gearTexture(this.scene), man = (this.man = this.material('soldier', false, 'gear', gear)), sh = (this.shd = this.material('soldier', true, 'gear', gear));
+    await step('Moldando o terreno', 0.25); this.ground(); this.sky();
+    await step('Plantando bosques e olivais', 0.45); this.scenery(man, sh);
     this.flags = new Batch(this.mesh(M.standardModel(), man), 64); // louros só para Roma; palmeira para Cartago e espirais para os lígures
     this.foeFlags = [M.L.aspis, M.L.long].map(k => new Batch(this.mesh(M.standardModel(k), man), 64)); this.flagShade = new Batch(this.mesh(M.standardModel(), sh, 1), 64);
     this.arrows = new Batch(this.mesh(M.arrowModel(), man), 1500);
@@ -95,8 +93,23 @@ export class View {
     this.dust = new Batch(this.mesh(q, this.dustMat, 2), 1600);
     const mk = new ShaderMaterial('mark', this.scene, 'mark', { attributes: ['position'], uniforms: ['viewProjection', 'sun', 'cam', 'fogCol', 'time'], needAlphaBlending: true });
     mk.backFaceCulling = false; mk.disableDepthWrite = true; mk.zOffset = -2; this.common(mk); this.marks = new Batch(this.mesh(q, mk, 1), 4500);
-    this.scene.activeCamera = this.cam; this.sunSetup();
-    window.addEventListener('resize', () => this.engine.resize());
+    this.sunSetup();
+    await this.need(types, (n, all) => step('Reunindo as tropas', 0.6 + (0.35 * n) / all));
+    await step('Tudo pronto', 1);
+  }
+  private man!: ShaderMaterial; private shd!: ShaderMaterial; private depth!: ShaderMaterial;
+  // Cria os modelos que ainda faltam para estas tropas, uma por vez.
+  async need(types: string[], step?: (done: number, all: number) => Promise<void>) {
+    const list = [...new Set(types)].filter(t => !this.near.has(TYPES[t].model) || !this.near.has(TYPES[t].leader));
+    for (let i = 0; i < list.length; i++) { await step?.(i, list.length); const { model, leader } = TYPES[list[i]]; this.raise(model, true); this.raise(leader, false); }
+  }
+  // Lotes pequenos travam a placa de vídeo: os dos líderes têm o mesmo tamanho dos outros.
+  private raise(k: string, troop: boolean) {
+    const man = this.man, sh = this.shd;
+    if (troop && !this.dots.has(k)) { const mini = M.miniModel(k); this.dots.set(k, new Batch(this.mesh(mini, man), 5000)); this.shade.set(k, new Batch(this.mesh(mini, sh, 1), 5000)); }
+    if (this.near.has(k)) return; const tiny = M.soldierModel(k, 2), low = new Batch(this.mesh(tiny, sh, 1), 2000);
+    this.near.set(k, new Batch(this.mesh(M.soldierModel(k, 0), man), 1400)); this.tiny.set(k, new Batch(this.mesh(tiny, man), 5000)); this.far.set(k, new Batch(this.mesh(M.soldierModel(k, 1), man), 2500)); this.shadeNear.set(k, low);
+    this.sunMap.renderList!.push(low.mesh); this.sunMap.setMaterialForRendering(low.mesh, this.depth);
   }
 
   // Mapa de sombra pequeno, visto do sol, com os modelos mínimos: um soldado escurece o outro.
@@ -105,7 +118,7 @@ export class View {
     const t = (this.sunMap = new RenderTargetTexture('sunMap', 1536, this.scene, { generateMipMaps: false, type: Constants.TEXTURETYPE_FLOAT, format: Constants.TEXTUREFORMAT_R, samplingMode: Texture.NEAREST_SAMPLINGMODE, generateDepthBuffer: true }));
     t.clearColor = new Color4(1, 1, 1, 1); t.activeCamera = c; t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE;
     const m = new ShaderMaterial('depth', this.scene, { vertex: 'soldier', fragment: 'depth' }, { attributes: ['position', 'normal', 'color', 'uv', 'uv2', 'tangent'], uniforms: ['viewProjection', 'sun', 'cam', 'fogCol', 'time', 'shadow', 'sunVP'] }); m.setFloat('shadow', 0); m.setMatrix('sunVP', Matrix.Identity()); m.backFaceCulling = false; this.common(m);
-    const list = [...this.shadeNear.values()].map(b => b.mesh); t.renderList = list; t.setMaterialForRendering(list, m);
+    t.renderList = []; this.depth = m;
     for (const l of this.lamps) l.setTexture('sunMap', t);
   }
   private lit = false; private beat = false;
@@ -307,7 +320,7 @@ export class View {
         const ph = A[j + 5] + (B[j + 5] - A[j + 5]) * k, sT = st === A[j + 3] && B[j + 4] >= A[j + 4] ? A[j + 4] + (B[j + 4] - A[j + 4]) * k : B[j + 4];
         const t = TEAM[u.side], sd = 0.02 + this.seed[i] * 0.97, horse = TYPES[u.type].mass > 2, tone = 0.86 + sd * 0.28, e = 0.8, gx = (height(x + e, z) - height(x - e, z)) / 1.6, gz = (height(x, z + e) - height(x, z - e)) / 1.6;
         const kind = TYPES[u.type].model, model = i === u.lead && dx * dx + dz * dz + dy * dy < 240 * 240 ? TYPES[u.type].leader : kind, sel = this.selected.has(u.id) && st !== 4 ? 1 : 0, d2 = dx * dx + dz * dz + dy * dy;
-        const n1 = this.light ? 20 : 27, n2 = this.light ? 55 : 95, b = (d2 > 240 * 240 ? this.dots : d2 > n2 * n2 ? this.tiny : d2 < n1 * n1 ? this.near : this.far).get(model)!;
+        const n1 = this.light ? 20 : 27, n2 = this.light ? 55 : 95, b = (d2 > 240 * 240 ? this.dots : d2 > n2 * n2 ? this.tiny : d2 < n1 * n1 ? this.near : this.far).get(model); if (!b) continue; // modelo ainda em preparo
         const row = this.row; row[0] = x; row[1] = y; row[2] = z; row[3] = A[j + 2] + dh * k; row[4] = st; row[5] = sT; row[6] = ph; row[7] = horse ? -sd : sd; row[8] = t[0] * tone; row[9] = t[1] * tone; row[10] = t[2] * tone; row[11] = sel; row[12] = 0.95 + sd * 0.1; row[13] = gx; row[14] = gz; row[15] = 0;
         if (st !== 4 && (sel || u.id === this.over)) { // de longe a marca cresce um pouco, para continuar visível
           const o = u.id === this.over && !sel ? this.overTint : null, far = Math.sqrt(d2), s = (horse ? 2.5 : 1.35) + far * 0.004;

@@ -22,17 +22,19 @@ interface Look2 { col: Col; mat: number; gloss?: number; tag?: number; piv?: V3;
 // Anel de uma forma arredondada: centro, raio lateral, raio perpendicular.
 type Ring = [x: number, y: number, z: number, a: number, b: number];
 
+const RAW = new Map<string, Uint8Array<ArrayBuffer>>(); // peças já decodificadas
 export class Geo {
   p: number[] = []; n: number[] = []; c: number[] = []; a: number[] = []; b: number[] = []; m: number[] = []; i: number[] = [];
   constructor(public lod = 0) {}
   vert(p: V3, n: V3, u: number, v: number, q: Look2, shade = 1) {
-    const w = q.piv ?? [0, 0, 0]; this.p.push(...p); this.n.push(...n); this.c.push(q.col[0] * shade, q.col[1] * shade, q.col[2] * shade, q.col.length === 4 ? 1 : 0);
-    this.a.push(q.tag ?? 0, w[1]); this.b.push(w[2], w[0]); this.m.push(q.mat, u, v, q.gloss ?? 0); return this.p.length / 3 - 1;
+    const w = q.piv, c = q.col; this.p.push(p[0], p[1], p[2]); this.n.push(n[0], n[1], n[2]); this.c.push(c[0] * shade, c[1] * shade, c[2] * shade, c.length === 4 ? 1 : 0);
+    this.a.push(q.tag ?? 0, w ? w[1] : 0); this.b.push(w ? w[2] : 0, w ? w[0] : 0); this.m.push(q.mat, u, v, q.gloss ?? 0); return this.p.length / 3 - 1;
   }
   tri(a: number, b: number, c: number) {
-    const v = (k: number) => this.p.slice(k * 3, k * 3 + 3) as V3, f = cross(sub(v(b), v(a)), sub(v(c), v(a))), n = this.n; if (Math.hypot(...f) < 1e-9) return;
-    const s = f[0] * (n[a * 3] + n[b * 3] + n[c * 3]) + f[1] * (n[a * 3 + 1] + n[b * 3 + 1] + n[c * 3 + 1]) + f[2] * (n[a * 3 + 2] + n[b * 3 + 2] + n[c * 3 + 2]);
-    Math.sign(s) === SIGN ? this.i.push(a, b, c) : this.i.push(a, c, b);
+    const p = this.p, n = this.n, A = a * 3, B = b * 3, C = c * 3, ux = p[B] - p[A], uy = p[B + 1] - p[A + 1], uz = p[B + 2] - p[A + 2], vx = p[C] - p[A], vy = p[C + 1] - p[A + 1], vz = p[C + 2] - p[A + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; if (Math.sqrt(x * x + y * y + z * z) < 1e-9) return;
+    const s = x * (n[A] + n[B] + n[C]) + y * (n[A + 1] + n[B + 1] + n[C + 1]) + z * (n[A + 2] + n[B + 2] + n[C + 2]);
+    if (Math.sign(s) === SIGN) this.i.push(a, b, c); else this.i.push(a, c, b);
   }
   // Superfície lisa que passa pelos anéis: corpos, membros, elmos, cavalos.
   tube(rings: Ring[], seg: number, q: Look2, arc: [number, number] = [0, 1]) {
@@ -53,7 +55,7 @@ export class Geo {
   }
   // Parte esculpida: só nos modelos de perto e de meia distância. O lado oposto é o espelho.
   part(name: string, y: number, q: Look2, flip = false, bend?: (p: V3) => V3) {
-    const [n, text] = PARTES[name + Math.min(this.lod, 1)], raw = Uint8Array.from(atob(text), c => c.charCodeAt(0)), V = new Int16Array(raw.buffer, 0, n * 9), I = new Uint16Array(raw.buffer, n * 18), s = this.p.length / 3, f = flip ? -1 : 1;
+    const [n, text] = PARTES[name + Math.min(this.lod, 1)], raw = RAW.get(name + Math.min(this.lod, 1)) ?? Uint8Array.from(atob(text), c => c.charCodeAt(0)), V = new Int16Array(raw.buffer, 0, n * 9), I = new Uint16Array(raw.buffer, n * 18), s = this.p.length / 3, f = flip ? -1 : 1; RAW.set(name + Math.min(this.lod, 1), raw);
     for (let k = 0; k < n * 9; k += 9) { let p: V3 = [V[k] / 10000, V[k + 1] / 10000, V[k + 2] / 10000]; if (bend) p = bend(p); this.vert([p[0] * f, p[1] + y, p[2]], [(V[k + 3] / 32767) * f, V[k + 4] / 32767, V[k + 5] / 32767], (V[k + 6] / 8192) * (q.tu ?? 1), (V[k + 7] / 8192) * (q.tv ?? 1), q, V[k + 8] / 32767); }
     for (let k = 0; k < I.length; k += 3) this.tri(s + I[k], s + I[k + 1], s + I[k + 2]);
   }
@@ -88,16 +90,23 @@ export class Geo {
       for (let u = 0; u <= m; u++) for (let v = 0; v <= m - u; v++) { const f = u / m, g = v / m, h = 1 - f - g, q = at(P[a] * h + P[b] * f + P[c] * g, P[a + 1] * h + P[b + 1] * f + P[c + 1] * g, P[a + 2] * h + P[b + 2] * f + P[c + 2] * g); if (q >= 0) full[q] = 1; }
     }
     const D: V3[] = []; for (let k = 0; k < 30; k++) { const y = 1 - (2 * (k + 0.5)) / 30, r = Math.sqrt(1 - y * y), a = k * 2.399963; D.push([Math.cos(a) * r, y, Math.sin(a) * r]); }
+    const e = cell * 1.6, h = cell * 1.2;
     for (let k = 0; k < P.length; k += 3) {
-      const n: V3 = [N[k], N[k + 1], N[k + 2]], o: V3 = [P[k] + n[0] * cell * 1.6, P[k + 1] + n[1] * cell * 1.6, P[k + 2] + n[2] * cell * 1.6]; let sum = 0, hit = 0;
-      for (const d of D) { const w = dot(d, n); if (w < 0.12) continue; sum += w; for (let s = 1; s <= 10; s++) { const q = at(o[0] + d[0] * s * cell * 1.2, o[1] + d[1] * s * cell * 1.2, o[2] + d[2] * s * cell * 1.2); if (q < 0) break; if (full[q]) { hit += w * (1 - (s - 1) / 11); break; } } }
+      const n0 = N[k], n1 = N[k + 1], n2 = N[k + 2], x = P[k] + n0 * e - lo[0], y = P[k + 1] + n1 * e - lo[1], z = P[k + 2] + n2 * e - lo[2]; let sum = 0, hit = 0;
+      for (let q = 0; q < 30; q++) {
+        const d = D[q], w = d[0] * n0 + d[1] * n1 + d[2] * n2; if (w < 0.12) continue; sum += w;
+        for (let s = 1; s <= 10; s++) { const i = Math.round((x + d[0] * s * h) / cell), j = Math.round((y + d[1] * s * h) / cell), l = Math.round((z + d[2] * s * h) / cell); if (i < 0 || j < 0 || l < 0 || i >= nx || j >= ny || l >= nz) break; if (full[(l * ny + j) * nx + i]) { hit += w * (1 - (s - 1) / 11); break; } }
+      }
       const tag = this.a[(k / 3) * 2]; this.o[k / 3] = Math.max(tag === T.armR ? 0.62 : 0.12, 1 - (hit / (sum || 1)) * 1.05); // o braço da arma sai de perto do corpo
     }
     return this;
   }
   o: number[] = [];
   // No canal alfa vão juntos a marca "usa a cor do exército" (parte inteira) e a sombra de contato (fração).
-  data() { const v = new VertexData(); v.positions = this.p; v.normals = this.n; v.colors = this.c.map((q, k) => (k % 4 === 3 ? (q > 0.5 ? 1 : 0) + Math.min(0.98, this.o[k >> 2] ?? 0.98) : q)); v.uvs = this.a; v.uvs2 = this.b; v.tangents = this.m; v.indices = this.i; return v; }
+  data() {
+    const v = new VertexData(), f = (a: number[]) => new Float32Array(a); v.positions = f(this.p); v.normals = f(this.n); v.uvs = f(this.a); v.uvs2 = f(this.b); v.tangents = f(this.m); v.indices = this.p.length / 3 > 65535 ? new Uint32Array(this.i) : new Uint16Array(this.i);
+    const c = f(this.c); for (let k = 3; k < c.length; k += 4) c[k] = (c[k] > 0.5 ? 1 : 0) + Math.min(0.98, this.o[k >> 2] ?? 0.98); v.colors = c; return v;
+  }
 }
 
 interface Look {

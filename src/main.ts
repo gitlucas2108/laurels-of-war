@@ -1,12 +1,13 @@
 import { View } from './render/scene';
-import { HOLD, TYPES, walls, type Level, type Command, type Formation, type Order } from './sim/sim';
+import { loaded, step } from './boot';
+import { HOLD, Sim, TYPES, walls, type Level, type Command, type Formation, type Order } from './sim/sim';
 import { FORESTS, HALF_X, HALF_Z, MUD, PLAZA, YARDS, height } from './sim/terrain';
 import type { Snapshot, ToWorker } from './sim/worker';
 
 type U = Snapshot['units'][number];
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('view'), over = $<HTMLCanvasElement>('over'), octx = over.getContext('2d')!;
-const view = new View(canvas);
+const view = new View(canvas); await view.load(Sim.defaultArmies(70).filter(u => u.side === 0).map(u => u.type), step);
 const worker = new Worker(new URL('./sim/worker.ts', import.meta.url), { type: 'module' });
 const post = (m: ToWorker) => worker.postMessage(m);
 const cmd = (c: Command) => post({ m: 'cmd', cmd: c });
@@ -172,7 +173,7 @@ function grab() { if (!confine || locked || !playing || document.pointerLockElem
 function release() { wanted = true; if (document.pointerLockElement) document.exitPointerLock(); }
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas; ghost.hidden = !locked; under?.closest?.('button')?.classList.remove('hov'); under = null; uiDown = null; cancel();
-  if (!locked && playing) { mouse.inside = false; if (!wanted) say('Cursor solto. Clique no campo para prendê-lo de novo.'); } wanted = false;
+  if (!locked && playing) { mouse.inside = false; if (!wanted) say('Cursor solto. Clique no campo para prendê-lo de novo ou aperte Esc para abrir o menu.'); } wanted = false;
 });
 canvas.addEventListener('pointerdown', e => {
   if (!playing) return; e.preventDefault();
@@ -223,9 +224,10 @@ canvas.addEventListener('wheel', e => {
   view.yaw += e.deltaX * 0.002;
 }, { passive: false });
 window.addEventListener('keydown', e => {
+  if (held && e.key === 'Escape' && !e.repeat) { resume(); return; }
   if (!playing) return; const k = e.key.toUpperCase(); keys.add(k);
   if (k === ' ') { e.preventDefault(); if (snap?.started) setSpeed(0); }
-  else if (k === 'ESCAPE') { if (attackMode) attackMode = false; else if (sel.size) sel.clear(); else if (locked) { release(); say('Cursor solto. Clique no campo para prendê-lo de novo.'); } refresh(); }
+  else if (k === 'ESCAPE') { if (attackMode) attackMode = false; else if (sel.size) sel.clear(); else pauseMenu(); refresh(); }
   else if (k === 'L') goGeneral();
   else if (k === 'R' && !e.ctrlKey && !e.repeat) { if (chosen().length) { setRun(!runMode); say(runMode ? 'Correndo. A tropa se cansa mais.' : 'Em marcha normal.'); } }
   else if (e.ctrlKey && k === 'A') { e.preventDefault(); selectAll(); }
@@ -240,6 +242,7 @@ const fullscreen = (on: boolean) => (on ? document.documentElement.requestFullsc
 // Em tela cheia, Esc serve ao jogo; segurar a tecla continua saindo.
 document.addEventListener('fullscreenchange', () => { const kb = (navigator as any).keyboard; if (document.fullscreenElement) kb?.lock?.(['Escape']).catch(() => {}); else kb?.unlock?.(); });
 function goGeneral() { const g = mine().find(u => TYPES[u.type].general); if (!g) { say('Seu general não está mais em campo.'); return; } sel.clear(); if (!g.routing) sel.add(g.id); view.target.set(g.x, 0, g.z); view.dist = Math.min(view.dist, 60); refresh(); }
+$('pausemenu').onclick = () => { $('pausemenu').blur(); pauseMenu(); };
 $('full').onclick = () => { fullscreen(!document.fullscreenElement); $('full').blur(); };
 let px = 0, pz = 0, py = 0, edge = '';
 function moveCamera(dt: number) {
@@ -389,13 +392,40 @@ const SPEECH = {
   campo: ['“Soldados! Cartago veio de longe para nos ver recuar. Mostrem que fez a viagem à toa.”', '“Guardem as fileiras, confiem no homem ao lado e hoje voltaremos com louros.”'],
   aldeia: ['“São valentes, mas brigam cada um por si. Nós lutamos juntos. Tomem aquela praça!”', '“Vélites à frente, escudos firmes atrás. Quando eles descerem, a cavalaria fecha a porta.”'],
 };
-function begin() {
+// Tropas de cada cenário, para criar só os modelos que ele usa.
+const army = () => (scenario === 'aldeia' ? Sim.villageArmies(scale) : Sim.defaultArmies(scale, mercs)).map(u => u.type);
+async function begin() {
+  held = late = false; await view.need(army(), (n, all) => step('Reunindo as tropas', n / all)); loaded();
   sel.clear(); groups.clear(); view.reset(); snap = null; playing = true; $('modal').className = ''; orderKey = 'x'; $('log').innerHTML = '';
   post({ m: 'init', setup: { scale: scenario === 'aldeia' ? Math.round(scale * 1.35) : scale, seed: Number(params.get('semente')) || (Math.random() * 1e9) | 0, instant, player: 0, scene: scenario, level: scenario === 'aldeia' ? undefined : rigor, mercs: scenario === 'campo' && mercs } }); setSpeed(1); view.setVillage(scenario === 'aldeia');
   document.documentElement.style.setProperty('--pun', scenario === 'aldeia' ? '#c0a45e' : '#9a62c4'); $('speech').hidden = false; $('speech').textContent = SPEECH[scenario][(Math.random() * SPEECH[scenario].length) | 0];
   view.target.set(0, 0, -130); view.yaw = 0; view.pitch = 0.42; view.dist = 105; view.pitch = 0.36;
   const wait = setInterval(() => { if (snap) { clearInterval(wait); buildCards(); refresh(); } }, 30);
   attackMode = runMode = false; say('Posicione as tropas com o mouse e clique em Iniciar batalha.');
+}
+// Menu durante a batalha: tudo para até o jogador voltar. Sair pede confirmação, para não perder a batalha por engano.
+let held = false, late = false, wasPaused = false;
+function pauseMenu() {
+  if (!playing || !snap || (snap.over && !snap.pursue)) return; held = true; wasPaused = paused; if (!paused) setSpeed(0); playing = false; cancel(); keys.clear(); release();
+  const m = $('modal'); m.className = 'show';
+  m.innerHTML = `<div class="sheet small"><h1>Batalha em pausa</h1><div class="row"><button class="go" id="resume">Continuar a batalha</button></div>
+  <h2>Cursor</h2><div class="row" data-opt="confine"><button data-v="1">Preso à tela do jogo</button><button data-v="0">Livre</button></div>
+  <h2>Bordas laterais da tela</h2><div class="row" data-opt="edge"><button data-v="1">Girar a câmera</button><button data-v="0">Deslizar o mapa</button></div>
+  <h2>Gráficos</h2><div class="row" data-opt="gfx"><button data-v="1">Detalhados</button><button data-v="0">Leves</button></div>
+  <h2>Sair desta batalha</h2><div class="row" id="leave"><button data-go="again">Recomeçar a batalha</button><button data-go="menu">Voltar ao menu inicial</button></div><p id="sure">No menu inicial você muda o cenário, a dificuldade, os mercenários e o tamanho.</p></div>`;
+  options(m); $('resume').onclick = resume; $('resume').focus();
+  m.querySelectorAll<HTMLButtonElement>('#leave button').forEach(b => (b.onclick = () => {
+    const again = b.dataset.go === 'again'; $('sure').textContent = 'A batalha atual será perdida.';
+    $('leave').innerHTML = `<button id="yes">${again ? 'Sim, recomeçar' : 'Sim, voltar ao menu'}</button><button id="no">Não, continuar a batalha</button>`;
+    $('yes').onclick = () => { held = late = false; if (again) begin().then(grab); else menu(); }; $('no').onclick = resume; $('no').focus();
+  }));
+}
+function resume() {
+  if (!held) return; held = false; playing = true; $('modal').className = ''; if (!wasPaused) setSpeed(0); grab(); if (late) { late = false; result(); }
+}
+function options(m: HTMLElement) {
+  const opts: Record<string, [() => boolean, (v: boolean) => void]> = { confine: [() => confine, v => (confine = v)], edge: [() => edgeTurn, v => (edgeTurn = v)], gfx: [() => !view.light, v => (view.light = !v)] };
+  m.querySelectorAll<HTMLElement>('[data-opt]').forEach(row => { const [get, set] = opts[row.dataset.opt!], bs = [...row.querySelectorAll('button')], paint = () => bs.forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === get())); bs.forEach(b => (b.onclick = () => { set(b.dataset.v === '1'); paint(); })); paint(); });
 }
 function menu() {
   playing = false; release(); const m = $('modal'); m.className = 'show';
@@ -417,16 +447,15 @@ function menu() {
   const hire = () => m.querySelectorAll<HTMLButtonElement>('#mercs button').forEach(b => { b.classList.toggle('on', (b.dataset.v === '1') === mercs); b.onclick = () => { mercs = b.dataset.v === '1'; hire(); }; }); hire();
   const about = () => { $('levels').hidden = scenario === 'aldeia'; m.querySelectorAll<HTMLElement>('#scene button').forEach(q => q.classList.toggle('on', q.dataset.c === scenario)); const N = scenario === 'aldeia' ? [590, 1000, 1380] : [1700, 2900, 4000]; $('about').textContent = (scenario === 'aldeia' ? 'Ligúria, 238 a.C. Um general, dois batalhões de hastados e um de vélites atacam uma aldeia fictícia. Na praça, os defensores não fogem. Boa para começar.' : 'Um exército consular enfrenta uma força de Cartago em um campo fictício da Apúlia, nas Guerras Púnicas. O general inimigo muda de plano a cada partida.') + ` Homens em campo, conforme o tamanho: cerca de ${N.map(q => q.toLocaleString('pt-BR')).join(', ')}.`; }; about();
   m.querySelectorAll<HTMLButtonElement>('#scene button').forEach(b => (b.onclick = () => { scenario = b.dataset.c as typeof scenario; about(); }));
-  const opts: Record<string, [() => boolean, (v: boolean) => void]> = { confine: [() => confine, v => (confine = v)], edge: [() => edgeTurn, v => (edgeTurn = v)], gfx: [() => !view.light, v => (view.light = !v)] };
-  m.querySelectorAll<HTMLElement>('[data-opt]').forEach(row => { const [get, set] = opts[row.dataset.opt!], bs = [...row.querySelectorAll('button')], paint = () => bs.forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === get())); bs.forEach(b => (b.onclick = () => { set(b.dataset.v === '1'); paint(); })); paint(); });
+  options(m);
   const hint = () => ($('hint').textContent = instant ? 'As tropas obedecem na hora, mesmo no meio do combate.' : 'As ordens levam até 5 segundos, conforme a distância do general. Mantenha-o perto da ação.'); hint();
   m.querySelectorAll<HTMLButtonElement>('#size button').forEach(b => (b.onclick = () => { scale = Number(b.dataset.s); m.querySelectorAll('#size button').forEach(q => q.classList.toggle('on', q === b)); }));
   m.querySelectorAll<HTMLButtonElement>('#mode button').forEach(b => (b.onclick = () => { instant = b.dataset.i === '1'; m.querySelectorAll('#mode button').forEach(q => q.classList.toggle('on', q === b)); hint(); }));
   m.querySelectorAll<HTMLButtonElement>('#screen button').forEach(b => (b.onclick = () => { full = b.dataset.f === '1'; m.querySelectorAll('#screen button').forEach(q => q.classList.toggle('on', q === b)); }));
-  m.querySelector<HTMLButtonElement>('.go')!.onclick = () => { begin(); if (full !== !!document.fullscreenElement) fullscreen(full).then(grab); else grab(); };
+  m.querySelector<HTMLButtonElement>('.go')!.onclick = async () => { const f = full !== !!document.fullscreenElement ? fullscreen(full) : null; await begin(); await f; grab(); };
 }
 function result() {
-  if (!snap?.over) return; $('speech').hidden = true;
+  if (held) { late = true; return; } if (!snap?.over || !playing) return; $('speech').hidden = true;
   // Vencida a batalha, dá para encerrar ou caçar quem foge, para que não volte a lutar.
   if (snap.over.winner === 0 && !snap.pursue && snap.units.some(u => u.side === 1 && !u.gone && u.men > 0)) {
     release(); const m = $('modal'), left = snap.units.reduce((a, u) => a + (u.side && !u.gone ? u.men : 0), 0); m.className = 'show';
@@ -463,4 +492,6 @@ view.engine.runRenderLoop(() => {
 });
 (window as any).__game = { height, view, cmd, post, begin, mouse, locked: () => locked, snap: () => snap, sel, setSpeed };
 post({ m: 'init', setup: { scale: 70, seed: 5, instant: true, player: 0 } });
-view.dist = 70; view.pitch = 0.2; view.target.set(0, 0, -160); menu();
+view.dist = 70; view.pitch = 0.2; view.target.set(0, 0, -160); menu(); loaded();
+// O resto das tropas é criado aos poucos, com o menu já aberto.
+const rest = () => new Promise<void>(r => setTimeout(r, 60)); rest().then(() => view.need(Object.keys(TYPES), rest));
