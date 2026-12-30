@@ -22,6 +22,6 @@ Jogo original de estratégia, ambientado na Antiguidade, com código e arte pró
 
 ## Licença e contribuições
 
-Código disponível para consulta e para execução do jogo sem modificações. Não é software de código aberto. É proibido usar, copiar, modificar ou redistribuir o código para fins pessoais ou comerciais. Sugestões são bem-vindas pelas Issues.
+Você pode ler, baixar, executar e modificar o código para jogar, estudar ou fazer experiências pessoais. Não é software de código aberto: é proibido usar o código ou a arte com fim comercial, ou publicar, distribuir ou vender cópias e versões modificadas, mesmo de graça. Sugestões são bem-vindas pelas Issues.
 
 Os termos completos estão na [Licença de Código Visível Laurels of War](LICENSE), e o passo a passo para sugerir uma mudança está em [Como contribuir](CONTRIBUTING.md). A licença vale para o código e a arte deste projeto. O Babylon.js continua com a licença dele, a Apache 2.0.
