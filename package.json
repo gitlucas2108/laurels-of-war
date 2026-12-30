@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4180",
     "test": "vitest run --dir tests --testTimeout=60000",
-    "test:regras": "vitest run --dir tests --testTimeout=60000 sim.test",
+    "test:regras": "vitest run --dir tests --testTimeout=60000 --exclude **/batalhas.test.ts",
     "test:batalhas": "vitest run --dir tests batalhas",
     "privacidade": "node tools/privacidade.mjs --commits",
     "medir": "node tools/medir.mjs"
