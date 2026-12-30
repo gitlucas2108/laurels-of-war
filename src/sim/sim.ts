@@ -3,7 +3,7 @@ import { clearOf, HALF_X, HALF_Z, height, inForest, inMud, PLAZA, YARDS } from '
 
 export type Formation = 'linha' | 'cerrada' | 'aberta' | 'lancas' | 'cunha' | 'tartaruga' | 'circulo';
 export interface UnitType {
-  name: string; kind: 'light' | 'heavy' | 'spear' | 'cavalry' | 'horse_archer'; model: string; general?: boolean; cry?: boolean; flame?: boolean;
+  name: string; kind: 'light' | 'heavy' | 'spear' | 'cavalry' | 'horse_archer'; model: string; leader: string; general?: boolean; cry?: boolean; flame?: boolean;
   men: number; attack: number; skill: number; armour: number; shield: number; damage: number; charge: number;
   morale: number; discipline: number; mass: number; walk: number; run: number;
   range: number; ammo: number; missile: number; formations: string[]; note: string;
@@ -34,7 +34,7 @@ export type Command =
   | { c: 'relieve'; units: number[] };
 
 export interface Unit {
-  id: number; side: 0 | 1; type: string; def: UnitType; members: number[]; initial: number;
+  id: number; side: 0 | 1; type: string; def: UnitType; members: number[]; initial: number; lead: number; // lead: homem que comanda a tropa
   x: number; z: number; h: number; files: number; formation: Formation;
   order: Order; pending: { at: number; order: Order; user?: boolean }[];
   // Ordem do jogador: alvo exigido, último contato com ele, fase de largar o combate e ordem a retomar.
@@ -142,7 +142,7 @@ export class Sim {
     const def: UnitType = { ...base, morale: base.morale + e.morale, skill: base.skill + e.skill, armour: Math.max(0, base.armour + e.armour), charge: base.charge * e.charge };
     const f = def.formations[0] as Formation;
     const u: Unit = {
-      id: this.units.length, side, type, def, members: [], initial: men, x, z, h: side ? Math.PI : 0,
+      id: this.units.length, side, type, def, members: [], initial: men, lead: -1, x, z, h: side ? Math.PI : 0,
       files: files ?? Math.max(4, Math.round(Math.sqrt(men * (this.mounted(def) ? 3 : 3.4)))), formation: f,
       order: { t: 'hold' }, pending: [], morale: def.morale, fatigue: 0, cohesion: 1, ammo: def.ammo,
       skirmish: (def.kind === 'light' && def.range < 90) || def.kind === 'horse_archer', engaged: 0, routing: false, routs: 0, gone: false, hidden: false,
@@ -157,7 +157,11 @@ export class Sim {
       this.slot(u, i, o);
       this.px[id] = o[0]; this.pz[id] = o[1]; this.settle(u, id); this.ph[id] = this.rnd() * 6; this.cd[id] = this.rnd() * 2;
     }
+    const k = this.post(u); u.lead = u.members[k]; this.slot(u, k, o); this.px[u.lead] = o[0]; this.pz[u.lead] = o[1];
   }
+  // Posto do líder: centro da primeira fila, ou a ponta da cunha.
+  private post(u: Unit) { return u.formation === 'cunha' ? 0 : Math.min(u.files, u.members.length) >> 1; }
+  private front(u: Unit) { const m = u.members, i = m.indexOf(u.lead), k = this.post(u); if (i >= 0 && i !== k) { m[i] = m[k]; m[k] = u.lead; } }
   // Atirador a pé de longo alcance: cada homem decide entre atirar e lutar.
   bow(d: UnitType) { return d.range > 40 && !this.mounted(d); }
   mounted(d: UnitType) { return d.kind === 'cavalry' || d.kind === 'horse_archer'; }
@@ -183,8 +187,8 @@ export class Sim {
     let r: number, lx: number;
     if (u.formation === 'cunha') { r = Math.floor(Math.sqrt(i)); lx = (i - r * r - r) * sx * 0.8; }
     else { r = Math.floor(i / u.files); lx = ((i % u.files) - (u.files - 1) / 2) * sx; }
-    const lz = -r * sz, s = Math.sin(u.h), c = Math.cos(u.h);
-    o[0] = u.x + c * lx + s * lz; o[1] = u.z - s * lx + c * lz;
+    const lz = -r * sz + (u.members[i] === u.lead && !u.engaged && u.formation !== 'tartaruga' ? sz * 0.8 : 0), s = Math.sin(u.h), c = Math.cos(u.h);
+    o[0] = u.x + c * lx + s * lz; o[1] = u.z - s * lx + c * lz; // o líder fica um passo à frente da fila
   }
 
   // ---------- Comandos ----------
@@ -233,7 +237,7 @@ export class Sim {
     if (turn < 1.9 || u.formation === 'cunha') return;
     const d = this.depth(u);
     u.x -= Math.sin(u.h) * d; u.z -= Math.cos(u.h) * d;
-    u.h = wrap(u.h + Math.PI); u.members.reverse();
+    u.h = wrap(u.h + Math.PI); u.members.reverse(); this.front(u);
   }
 
   // Conversão: o bloco não gira inteiro. Muda a frente e cada homem busca o lugar mais próximo.
@@ -246,6 +250,7 @@ export class Sim {
   private rank(u: Unit) {
     const s = Math.sin(u.h), c = Math.cos(u.h), m = u.members; m.sort((a, b) => (this.px[b] - this.px[a]) * s + (this.pz[b] - this.pz[a]) * c);
     for (let i = 0; i < m.length; i += u.files) { const row = m.slice(i, i + u.files).sort((a, b) => (this.px[a] - this.px[b]) * c - (this.pz[a] - this.pz[b]) * s); for (let k = 0; k < row.length; k++) m[i + k] = row[k]; }
+    this.front(u);
   }
 
   command(cmd: Command, side: number) {
@@ -665,7 +670,10 @@ export class Sim {
   private hurt(t: number, dmg: number, by: Unit, _x: number, _z: number) {
     if (this.st[t] === S.Dead || this.st[t] === S.Gone) return;
     this.hp[t] -= dmg; if (this.hp[t] > 0) return;
-    const v = this.units[this.un[t]], i = v.members.indexOf(t);
+    const v = this.units[this.un[t]];
+    // A escolta protege o general: enquanto houver um guarda, é ele quem cai.
+    if (v.def.general && t === v.lead && v.members.length > 1) { this.hp[t] = 60; let q = -1, qd = 1e9; for (const m of v.members) { const w = Math.hypot(this.px[m] - this.px[t], this.pz[m] - this.pz[t]); if (m !== t && w < qd) { qd = w; q = m; } } t = q; }
+    const i = v.members.indexOf(t);
     this.st[t] = S.Dead; this.stT[t] = 0; by.kills++;
     v.recentLoss += 1 / v.initial;
     if (i >= 0) { v.members[i] = v.members[v.members.length - 1]; v.members.pop(); }
