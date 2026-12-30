@@ -1,5 +1,5 @@
 import { View } from './render/scene';
-import { HOLD, TYPES, type Command, type Formation, type Order } from './sim/sim';
+import { HOLD, TYPES, type Level, type Command, type Formation, type Order } from './sim/sim';
 import { FORESTS, HALF_X, HALF_Z, MUD, PLAZA, YARDS, height } from './sim/terrain';
 import type { Snapshot, ToWorker } from './sim/worker';
 
@@ -13,6 +13,7 @@ const cmd = (c: Command) => post({ m: 'cmd', cmd: c });
 
 const params = new URLSearchParams(location.search);
 let snap: Snapshot | null = null, scale = Number(params.get('homens')) || 120, instant = true, speed = 1, paused = false, playing = false, full = true, confine = true, edgeTurn = true, scenario: 'campo' | 'aldeia' = params.get('cena') === 'aldeia' ? 'aldeia' : 'campo';
+let rigor = Number(params.get('nivel') ?? 1) as Level;
 // Última linha em que o jogador pode posicionar as tropas antes da batalha.
 const LIMIT = -50;
 const village = () => !!snap?.village, foeName = () => (village() ? 'Lígures' : 'Cartago');
@@ -389,7 +390,7 @@ const SPEECH = {
 };
 function begin() {
   sel.clear(); groups.clear(); view.reset(); snap = null; playing = true; $('modal').className = ''; orderKey = 'x'; $('log').innerHTML = '';
-  post({ m: 'init', setup: { scale: scenario === 'aldeia' ? Math.round(scale * 1.35) : scale, seed: Number(params.get('semente')) || (Math.random() * 1e9) | 0, instant, player: 0, scene: scenario } }); setSpeed(1); view.setVillage(scenario === 'aldeia');
+  post({ m: 'init', setup: { scale: scenario === 'aldeia' ? Math.round(scale * 1.35) : scale, seed: Number(params.get('semente')) || (Math.random() * 1e9) | 0, instant, player: 0, scene: scenario, level: scenario === 'aldeia' ? undefined : rigor } }); setSpeed(1); view.setVillage(scenario === 'aldeia');
   document.documentElement.style.setProperty('--pun', scenario === 'aldeia' ? '#c0a45e' : '#9a62c4'); $('speech').hidden = false; $('speech').textContent = SPEECH[scenario][(Math.random() * SPEECH[scenario].length) | 0];
   view.target.set(0, 0, -130); view.yaw = 0; view.pitch = 0.42; view.dist = 105; view.pitch = 0.36;
   const wait = setInterval(() => { if (snap) { clearInterval(wait); buildCards(); refresh(); } }, 30);
@@ -400,6 +401,7 @@ function menu() {
   const opt = (v: number, t: string) => `<button data-s="${v}" class="${scale === v ? 'on' : ''}">${t}</button>`;
   m.innerHTML = `<div class="sheet"><h1>LAURELS OF WAR</h1><p>Protótipo de batalha.</p>
   <h2>Batalha</h2><div class="row" id="scene"><button data-c="aldeia">Assalto à aldeia</button><button data-c="campo">Campo aberto</button></div><p id="about"></p>
+  <div id="levels"><h2>Dificuldade</h2><div class="row">${['Fácil', 'Normal', 'Difícil'].map((t, i) => `<button data-l="${i}">${t}</button>`).join('')}</div><p id="levelhint"></p></div>
   <h2>Tamanho da batalha</h2><div class="row" id="size">${opt(70, 'Pequena')}${opt(120, 'Média')}${opt(165, 'Grande')}</div>
   <h2>Comando</h2><div class="row" id="mode"><button data-i="1" class="${instant ? 'on' : ''}">Imediato</button><button data-i="0" class="${instant ? '' : 'on'}">Com mensageiros</button></div><p id="hint"></p>
   <h2>Tela</h2><div class="row" id="screen"><button data-f="1" class="${full ? 'on' : ''}">Tela cheia</button><button data-f="0" class="${full ? '' : 'on'}">Janela</button></div>
@@ -408,7 +410,9 @@ function menu() {
   <h2>Gráficos</h2><div class="row" data-opt="gfx"><button data-v="1">Detalhados</button><button data-v="0">Leves</button></div>
   <h2>Controles</h2><div class="keys"><span><kbd>Clique</kbd> selecionar uma unidade</span><span><kbd>Clicar e arrastar</kbd> selecionar várias</span><span><kbd>Clique no inimigo</kbd> atacar, com qualquer botão</span><span><kbd>Direito no chão</kbd> mover; duplo para correr</span><span><kbd>Direito e arrastar</kbd> definir a linha</span><span><kbd>Borda de cima ou de baixo</kbd> avançar e recuar</span><span><kbd>Bordas laterais</kbd> girar em 360º</span><span><kbd>Laterais, no terço de baixo</kbd> deslizar o mapa</span><span><kbd>R</kbd> correr ou marchar</span><span><kbd>K</kbd> fustigar; <kbd>F</kbd> lançar à vontade</span><span><kbd>O</kbd> general reúne as tropas</span><span><kbd>Ctrl e clique</kbd> juntar à seleção</span><span><kbd>L</kbd> ir ao general</span><span><kbd>Esc</kbd> soltar o cursor</span><span><kbd>Roda</kbd> aproximar e afastar</span><span><kbd>Botão do meio</kbd> girar a câmera</span><span><kbd>Clique duplo</kbd> selecionar o mesmo tipo</span><span><kbd>Espaço</kbd> pausar; dá para ordenar parado</span></div>
   <button class="go">Preparar o exército</button></div>`;
-  const about = () => { m.querySelectorAll<HTMLElement>('#scene button').forEach(q => q.classList.toggle('on', q.dataset.c === scenario)); const N = scenario === 'aldeia' ? [590, 1000, 1380] : [1700, 2900, 4000]; $('about').textContent = (scenario === 'aldeia' ? 'Ligúria, 238 a.C. Um general, dois batalhões de hastados e um de vélites atacam uma aldeia fictícia. Na praça, os defensores não fogem. Boa para começar.' : 'Um exército consular enfrenta uma força de Cartago em um campo fictício da Apúlia, nas Guerras Púnicas. O general inimigo muda de plano a cada partida.') + ` Homens em campo, conforme o tamanho: cerca de ${N.map(q => q.toLocaleString('pt-BR')).join(', ')}.`; }; about();
+  const levels = () => { m.querySelectorAll<HTMLElement>('#levels button').forEach(q => q.classList.toggle('on', Number(q.dataset.l) === rigor)); $('levelhint').textContent = ['Inimigo em menor número, com menos moral e defesa. O general dele demora a reagir.', 'Forças parecidas. O inimigo cede mais cedo e demora a perceber seus flancos abertos.', 'Inimigo com força total, em leve vantagem numérica, e um general que explora cada brecha.'][rigor]; }; levels();
+  m.querySelectorAll<HTMLButtonElement>('#levels button').forEach(b => (b.onclick = () => { rigor = Number(b.dataset.l) as Level; levels(); }));
+  const about = () => { $('levels').hidden = scenario === 'aldeia'; m.querySelectorAll<HTMLElement>('#scene button').forEach(q => q.classList.toggle('on', q.dataset.c === scenario)); const N = scenario === 'aldeia' ? [590, 1000, 1380] : [1700, 2900, 4000]; $('about').textContent = (scenario === 'aldeia' ? 'Ligúria, 238 a.C. Um general, dois batalhões de hastados e um de vélites atacam uma aldeia fictícia. Na praça, os defensores não fogem. Boa para começar.' : 'Um exército consular enfrenta uma força de Cartago em um campo fictício da Apúlia, nas Guerras Púnicas. O general inimigo muda de plano a cada partida.') + ` Homens em campo, conforme o tamanho: cerca de ${N.map(q => q.toLocaleString('pt-BR')).join(', ')}.`; }; about();
   m.querySelectorAll<HTMLButtonElement>('#scene button').forEach(b => (b.onclick = () => { scenario = b.dataset.c as typeof scenario; about(); }));
   const opts: Record<string, [() => boolean, (v: boolean) => void]> = { confine: [() => confine, v => (confine = v)], edge: [() => edgeTurn, v => (edgeTurn = v)], gfx: [() => !view.light, v => (view.light = !v)] };
   m.querySelectorAll<HTMLElement>('[data-opt]').forEach(row => { const [get, set] = opts[row.dataset.opt!], bs = [...row.querySelectorAll('button')], paint = () => bs.forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === get())); bs.forEach(b => (b.onclick = () => { set(b.dataset.v === '1'); paint(); })); paint(); });

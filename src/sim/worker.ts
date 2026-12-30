@@ -36,7 +36,7 @@ export type Snapshot = {
 
 onmessage = (e: MessageEvent<ToWorker>) => {
   const d = e.data;
-  if (d.m === 'init') { sim = new Sim(d.setup); ai = new Commander(sim, d.setup.player ? 0 : 1); paused = false; speed = 1; acc = 0; send(); }
+  if (d.m === 'init') { sim = new Sim(d.setup); ai = new Commander(sim, d.setup.player ? 0 : 1, undefined, d.setup.level); paused = false; speed = 1; acc = 0; send(); }
   else if (!sim) return;
   else if (d.m === 'start') { sim.started = true; last = performance.now(); }
   else if (d.m === 'pursue') { if (sim.over) { sim.over = null; sim.pursue = true; last = performance.now(); } }
