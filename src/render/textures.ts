@@ -20,13 +20,45 @@ function blotch(g: Ctx, count: number, col: (k: number) => string, r0: number, r
 }
 
 // Camadas do equipamento. A máscara diz quanto a cor da peça tinge a textura.
-export const L = { plain: 0, cloth: 1, mail: 2, linen: 3, strips: 4, face: 5, skin: 6, metal: 7, wood: 8, scutum: 9, aspis: 10, long: 11, caetra: 12, horse: 13, hair: 14, tile: 15, parma: 16 };
+export const L = { plain: 0, cloth: 1, mail: 2, linen: 3, strips: 4, face: 5, skin: 6, metal: 7, wood: 8, scutum: 9, aspis: 10, long: 11, caetra: 12, horse: 13, hair: 14, tile: 15, parma: 16, border: 17, plaid: 18, scutumB: 19, flag: 20 };
 type Paint = [color: (g: Ctx) => void, mask?: (g: Ctx) => void];
 const S = 256;
 
-function emblemWings(g: Ctx) { // asas e raio estilizados, desenho deste jogo
-  for (const s of [-1, 1]) for (const t of [-1, 1]) { g.save(); g.translate(128, 128); g.scale(s, t); for (let k = 0; k < 4; k++) { g.beginPath(); g.moveTo(14 + k * 2, 24 + k * 14); g.quadraticCurveTo(58 - k * 5, 30 + k * 16, 84 - k * 13, 62 + k * 15); g.quadraticCurveTo(48 - k * 4, 48 + k * 15, 13, 36 + k * 14); g.fill(); } g.restore(); }
+// Animais dos antigos estandartes romanos (Plínio 10.5), em silhueta desenhada para este jogo.
+const poly = (g: Ctx, p: number[]) => { g.beginPath(); for (let i = 0; i < p.length; i += 4) i ? g.quadraticCurveTo(p[i], p[i + 1], p[i + 2], p[i + 3]) : g.moveTo(p[0], p[1]); g.closePath(); g.fill(); };
+function wolf(g: Ctx, x: number, y: number, s: number) {
+  g.save(); g.translate(x, y); g.scale(s, s * 0.62);
+  poly(g, [-62, -6, 0, 0, -30, -26, 14, -18, 34, -24, 46, -40, 50, -54, 56, -42, 74, -36, 90, -24, 80, -18, 66, -16, 56, 0, 44, 10, 10, 18, -34, 14, -60, 14, -66, 2]);
+  poly(g, [-58, -4, 0, 0, -84, -30, -104, -12, -88, -6, -62, 8]);
+  for (const [a, b, c] of [[-54, -74, 44], [-38, -44, 46], [30, 52, 44], [42, 72, 34]]) { g.lineCap = 'round'; g.lineWidth = 9; g.beginPath(); g.moveTo(a, 6); g.quadraticCurveTo((a + b) / 2 + 5, 24, b, c); g.stroke(); }
+  g.restore();
 }
+function boar(g: Ctx, x: number, y: number, s: number) {
+  g.save(); g.translate(x, y); g.scale(s, s * 0.62);
+  poly(g, [-64, 0, 0, 0, -56, -40, -8, -40, 26, -44, 48, -28, 70, -20, 88, 4, 84, 12, 66, 14, 44, 24, 8, 26, -36, 26, -64, 20, -64, 0]);
+  for (let k = 0; k < 9; k++) { g.lineWidth = 5; g.beginPath(); g.moveTo(-44 + k * 11, -32 + Math.abs(k - 4)); g.lineTo(-50 + k * 11, -52 + Math.abs(k - 4) * 2); g.stroke(); }
+  for (const [a, b] of [[-50, -56], [-32, -30], [22, 24], [42, 50]]) { g.lineWidth = 10; g.beginPath(); g.moveTo(a, 14); g.lineTo(b, 48); g.stroke(); }
+  g.lineWidth = 4; g.beginPath(); g.moveTo(74, 6); g.quadraticCurveTo(82, -6, 76, -14); g.stroke(); g.restore();
+}
+function curl(g: Ctx, x: number, y: number, s: number) { g.lineWidth = 7; g.lineCap = 'round'; g.beginPath(); for (let i = 0; i <= 26; i++) { const a = i * 0.27, r = 3 + i * 0.95; g.lineTo(x + Math.cos(a) * r * s, y + Math.sin(a) * r * 0.62); } g.stroke(); }
+// Dois ramos de louro que se cruzam embaixo.
+function laurel(g: Ctx, col: string) {
+  g.strokeStyle = g.fillStyle = col; g.lineCap = 'round'; g.lineWidth = 6;
+  for (const s of [-1, 1]) {
+    g.beginPath(); for (let i = 0; i <= 20; i++) { const a = -1.75 + i * 0.147; g.lineTo(128 + s * Math.cos(a) * 66, 132 - Math.sin(a) * 74); } g.stroke();
+    for (let i = 0; i < 9; i++) { const a = -1.4 + i * 0.3, x = 128 + s * Math.cos(a) * 66, y = 132 - Math.sin(a) * 74; for (const o of [-1, 1]) { g.save(); g.translate(x, y); g.rotate(s * (-a + 0.25) + o * s * 0.75 + (s < 0 ? Math.PI : 0) - s * Math.PI / 2); g.beginPath(); g.ellipse(15, 0, 17, 7, 0, 0, 7); g.fill(); g.restore(); } }
+  }
+}
+function emblemWolf(g: Ctx) { wolf(g, 122, 62, 0.92); for (const s of [-1, 1]) { curl(g, 128 + s * 64, 132, s); curl(g, 128 + s * 52, 196, -s); } }
+function emblemBoar(g: Ctx) { boar(g, 124, 194, 0.95); for (const s of [-1, 1]) { curl(g, 128 + s * 64, 124, -s); curl(g, 128 + s * 50, 62, s); } }
+// Prancha pintada: rubro gasto, borda de couro e lascas até a madeira.
+const board = (g: Ctx, emblem: (g: Ctx) => void) => {
+  fill(g, grey(246)); blotch(g, 40, k => (k < 0.6 ? 'rgba(70,40,40,0.15)' : 'rgba(255,235,225,0.16)'), 14, 60);
+  g.strokeStyle = g.fillStyle = 'rgb(240,206,118)'; emblem(g); g.strokeStyle = 'rgb(206,160,74)'; g.lineWidth = 13; g.strokeRect(5, 5, 246, 246); wear(g);
+  for (let i = 0; i < 12; i++) { g.fillStyle = `rgba(150,112,74,${between(0.4, 0.9).toFixed(2)})`; const a = rnd() * 6.28, r = between(70, 124); g.beginPath(); g.ellipse(128 + Math.cos(a) * r, 128 + Math.sin(a) * r, between(1, 6), between(1, 3), a, 0, 7); g.fill(); }
+  roundShade(g, 0.9);
+};
+const boardMask = (g: Ctx, emblem: (g: Ctx) => void) => { fill(g, '#fff'); g.fillStyle = g.strokeStyle = '#000'; emblem(g); g.lineWidth = 13; g.strokeRect(5, 5, 246, 246); };
 function emblemMoon(g: Ctx) { // palmeira, símbolo comum nas moedas de Cartago
   g.beginPath(); g.moveTo(118, 206); g.lineTo(123, 104); g.lineTo(133, 104); g.lineTo(138, 206); g.fill();
   for (const s of [-1, 1]) for (const [x, y, k] of [[66, 122, 84], [74, 84, 62], [48, 52, 46], [16, 34, 40]]) { g.beginPath(); g.moveTo(128, 108); g.quadraticCurveTo(128 + s * x * 0.6, k, 128 + s * x, y); g.quadraticCurveTo(128 + s * x * 0.45, k + 17, 128, 108); g.fill(); }
@@ -68,8 +100,7 @@ const PAINT: Paint[] = [
     fill(g, grey(196)); blotch(g, 60, k => (k < 0.5 ? 'rgba(90,90,90,0.25)' : 'rgba(255,255,255,0.3)'), 8, 30); wear(g); g.fillStyle = grey(50, 0.5); g.fillRect(0, S - 12, S, 5); g.fillRect(0, 6, S, 3);
   }],
   [g => { fill(g, grey(190)); for (let i = 0; i < 140; i++) { g.strokeStyle = grey(rnd() < 0.6 ? 70 : 240, 0.22); g.lineWidth = between(0.6, 2.4); const x = rnd() * S; g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + 6, 80, x - 6, 160, x, S); g.stroke(); } for (let i = 1; i < 4; i++) { g.fillStyle = grey(30, 0.5); g.fillRect(i * 64, 0, 2, S); } }],
-  [g => { fill(g, grey(205)); g.fillStyle = 'rgb(212,166,72)'; emblemWings(g); g.strokeStyle = 'rgb(176,140,74)'; g.lineWidth = 12; g.strokeRect(5, 5, 246, 246); g.fillStyle = 'rgb(168,132,66)'; g.fillRect(120, 0, 16, S); wear(g); roundShade(g, 0.8); },
-    g => { fill(g, grey(255)); g.fillStyle = '#000'; emblemWings(g); g.strokeStyle = '#000'; g.lineWidth = 12; g.strokeRect(5, 5, 246, 246); g.fillRect(120, 0, 16, S); }],
+  [g => board(g, emblemWolf), g => boardMask(g, emblemWolf)],
   [g => { fill(g, 'rgb(205,190,158)'); g.fillStyle = grey(200); emblemMoon(g); g.strokeStyle = 'rgb(172,126,58)'; g.lineWidth = 15; g.beginPath(); g.arc(128, 128, 119, 0, 7); g.stroke(); wear(g); roundShade(g, 1); },
     g => { fill(g, '#000'); g.fillStyle = '#fff'; emblemMoon(g); }],
   [g => { fill(g, grey(200)); g.strokeStyle = 'rgb(214,196,150)'; emblemSpiral(g); g.fillStyle = 'rgb(120,92,58)'; g.fillRect(121, 0, 14, S); wear(g); roundShade(g, 0.9); }, g => { fill(g, '#fff'); g.strokeStyle = '#000'; emblemSpiral(g); g.fillStyle = '#000'; g.fillRect(121, 0, 14, S); }],
@@ -78,6 +109,13 @@ const PAINT: Paint[] = [
   [g => { fill(g, grey(110)); for (let i = 0; i < 420; i++) { g.strokeStyle = grey(between(30, 250) | 0, 0.4); g.lineWidth = between(1, 3); const x = rnd() * S, y = rnd() * S; wrap(g, x, y, 60, () => { g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(between(-6, 6), 24, between(-9, 9), 52); g.stroke(); }); } }],
   [g => { fill(g, grey(90)); for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) { const q = g.createLinearGradient(i * 32, 0, i * 32 + 32, 0), v = between(150, 235); q.addColorStop(0, grey(60)); q.addColorStop(0.5, grey(v | 0)); q.addColorStop(1, grey(70)); g.fillStyle = q; g.fillRect(i * 32 + 1, j * 32, 30, 29); } }],
   [g => { fill(g, grey(200)); g.fillStyle = 'rgb(206,162,74)'; rays(g); g.strokeStyle = 'rgb(170,128,60)'; g.lineWidth = 15; g.beginPath(); g.arc(128, 128, 119, 0, 7); g.stroke(); wear(g); roundShade(g, 1); }, g => { fill(g, '#fff'); g.fillStyle = '#000'; rays(g); g.strokeStyle = '#000'; g.lineWidth = 15; g.beginPath(); g.arc(128, 128, 119, 0, 7); g.stroke(); }],
+  // Túnica clara com barra da cor do exército (Políbio 3.114).
+  [g => { cloth(g); g.fillStyle = 'rgba(255,240,206,.35)'; g.fillRect(0, 0, S, S); g.fillStyle = grey(226); g.fillRect(0, 0, S, 58); g.fillStyle = grey(210); g.fillRect(0, S - 58, S, 40); }, g => { fill(g, '#000'); g.fillStyle = '#fff'; g.fillRect(0, S - 58, S, 40); }],
+  // Xadrez de lã das calças gaulesas.
+  [g => { fill(g, 'rgb(150,118,74)'); for (const [w, c, o] of [[22, 'rgba(74,44,28,.55)', 0], [10, 'rgba(196,164,92,.5)', 34], [6, 'rgba(60,70,44,.6)', 50]] as const) for (let i = o; i < S; i += 64) { g.fillStyle = c; g.fillRect(i, 0, w, S); g.fillRect(0, i, S, w); } speckle(g, 6000, 60, 220, 0.12); }],
+  [g => board(g, emblemBoar), g => boardMask(g, emblemBoar)],
+  // Estandarte: coroa de louros, o símbolo do jogo, com franja dourada.
+  [g => { cloth(g); laurel(g, 'rgb(38,16,12)'); g.fillStyle = 'rgb(214,172,84)'; g.fillRect(0, 0, 9, S); g.fillRect(S - 9, 0, 9, S); }, g => { fill(g, '#fff'); laurel(g, '#000'); g.fillStyle = '#000'; g.fillRect(0, 0, 9, S); g.fillRect(S - 9, 0, 9, S); }],
 ];
 function rays(g: Ctx) { for (let k = 0; k < 8; k++) { g.save(); g.translate(128, 128); g.rotate((k * Math.PI) / 4); g.beginPath(); g.moveTo(-8, -30); g.lineTo(0, -98); g.lineTo(8, -30); g.fill(); g.restore(); } g.beginPath(); g.arc(128, 128, 26, 0, 7); g.fill(); }
 
@@ -102,7 +140,7 @@ function blades(g: Ctx, count: number, col: () => string, len: number, w: number
 const pebbles = (g: Ctx, count: number, r0: number, r1: number) => { for (let i = 0; i < count; i++) { const x = rnd() * N, y = rnd() * N, r = between(r0, r1), v = between(105, 185) | 0, a = rnd() * 3; wrap(g, x, y, r * 2, () => { g.rotate(a); g.fillStyle = 'rgba(20,14,8,.45)'; g.beginPath(); g.ellipse(1.5, 2, r * 1.15, r * 0.85, 0, 0, 7); g.fill(); g.fillStyle = `rgb(${v},${(v * 0.92) | 0},${(v * 0.8) | 0})`; g.beginPath(); g.ellipse(0, 0, r, r * 0.72, 0, 0, 7); g.fill(); }); } };
 const rgb = (r: number, g: number, b: number, k = 0.22) => { const v = 1 + between(-k, k); return `rgba(${(r * v) | 0},${(g * v) | 0},${(b * v) | 0},.85)`; };
 const GROUND: Paint[] = [
-  [g => { fill(g, 'rgb(74,78,38)'); blotch(g, 60, k => (k < 0.5 ? 'rgba(50,58,26,0.4)' : 'rgba(112,104,54,0.35)'), 24, 80); blades(g, 5200, () => rgb(82, 90, 40, 0.4), 22, 2); blades(g, 2600, () => (rnd() < 0.3 ? rgb(150, 138, 80) : rgb(112, 120, 56)), 18, 1.5); }],
+  [g => { fill(g, 'rgb(84,82,46)'); blotch(g, 60, k => (k < 0.5 ? 'rgba(50,58,26,0.4)' : 'rgba(112,104,54,0.35)'), 24, 80); blades(g, 5200, () => rgb(94, 94, 52, 0.4), 22, 2); blades(g, 2600, () => (rnd() < 0.3 ? rgb(150, 138, 80) : rgb(120, 120, 68)), 18, 1.5); }],
   [g => { fill(g, 'rgb(134,114,70)'); blotch(g, 60, k => (k < 0.5 ? 'rgba(98,80,46,0.4)' : 'rgba(170,148,96,0.4)'), 24, 80); blades(g, 4600, () => rgb(144, 122, 72, 0.35), 24, 1.8); blades(g, 2200, () => (rnd() < 0.25 ? rgb(108, 108, 56) : rgb(186, 164, 108)), 18, 1.3); }],
   [g => { fill(g, 'rgb(122,96,68)'); blotch(g, 110, k => (k < 0.5 ? 'rgba(84,62,42,0.4)' : 'rgba(156,128,94,0.38)'), 10, 60); speckle(g, 16000, 60, 190, 0.22, 3); pebbles(g, 260, 1.5, 6); }],
   [g => { fill(g, 'rgb(66,54,34)'); blades(g, 3600, () => (rnd() < 0.3 ? rgb(116, 84, 44) : rgb(82, 66, 38, 0.4)), 13, 4); blades(g, 700, () => rgb(70, 82, 36), 16, 2.5); }],
@@ -133,6 +171,6 @@ function tuft(count: number, base: [number, number, number], tip: [number, numbe
   });
 }
 export const leafTexture = (scene: Scene) => stack(scene, S, [
-  sprig(330, 26, 3, [84, 104, 48], 98), sprig(300, 17, 6, [56, 78, 42], 104), sprig(210, 19, 6, [126, 136, 98], 100), sprig(230, 17, 10, [92, 106, 44], 98),
+  sprig(330, 26, 3, [86, 100, 54], 98), sprig(300, 17, 6, [56, 78, 42], 104), sprig(210, 19, 6, [126, 136, 98], 100), sprig(230, 17, 10, [92, 98, 50], 98),
   tuft(30, [84, 84, 40], [160, 146, 86], 5), tuft(16, [96, 92, 46], [196, 172, 104], 4),
 ], 2);

@@ -2,6 +2,7 @@
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { CreateBoxVertexData } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { L, LEAF } from './textures';
+export { L };
 
 type V3 = [number, number, number];
 // Partes animadas pelo shader.
@@ -74,28 +75,36 @@ export class Geo {
 }
 
 interface Look {
-  body: 'mail' | 'linen' | 'tunic' | 'bare' | 'bronze'; skirt: Col; strips?: boolean; helm: 'dome' | 'cap' | 'greek' | null; helmCol?: V3; crest?: 'feathers' | 'tail' | 'comb' | 'cross' | null; crestCol?: Col;
-  shield: 'scutum' | 'aspis' | 'parma' | 'long' | 'caetra' | null; weapon: 'sword' | 'spear' | 'javelin' | 'sling' | 'bow'; cape?: boolean; greaves?: boolean; trousers?: boolean; hair?: V3; pelt?: boolean;
+  body: 'mail' | 'linen' | 'tunic' | 'bare' | 'bronze'; skirt: Col; strips?: boolean; helm: 'dome' | 'cap' | 'greek' | null; helmCol?: V3; crest?: 'feathers' | 'tail' | 'comb' | 'cross' | null; plate?: boolean; hem?: boolean; torc?: boolean; beard?: V3; crestCol?: Col;
+  shield: 'scutum' | 'aspis' | 'parma' | 'long' | 'caetra' | null; weapon: 'sword' | 'spear' | 'javelin' | 'sling' | 'bow'; cape?: boolean; greaves?: boolean; trousers?: boolean; hair?: V3; pelt?: boolean; coat?: V3;
 }
+const DUN: V3 = [0.88, 0.7, 0.44]; // cavalo baio claro, de crina preta e patas brancas
 const LOOKS: Record<string, Look> = {
-  legionary: { body: 'mail', skirt: TEAM, helm: 'dome', crest: 'feathers', crestCol: [0.2, 0.09, 0.12], shield: 'scutum', weapon: 'sword', greaves: true },
-  spearman: { body: 'mail', skirt: TEAM, strips: true, helm: 'dome', crest: 'tail', crestCol: [0.72, 0.66, 0.54], shield: 'scutum', weapon: 'spear', greaves: true },
+  // Hastado: túnica e peitoral de bronze quadrado. Príncipe: cota de malha, mais cara (Políbio 6.23).
+  hastatus: { body: 'tunic', plate: true, skirt: TEAM, helm: 'dome', crest: 'feathers', crestCol: [0.16, 0.05, 0.13], shield: 'scutum', weapon: 'sword', greaves: true },
+  legionary: { body: 'mail', skirt: TEAM, strips: true, helm: 'dome', crest: 'feathers', crestCol: [0.16, 0.05, 0.13], shield: 'scutum', weapon: 'sword', greaves: true },
+  spearman: { body: 'mail', skirt: TEAM, strips: true, helm: 'dome', crest: 'tail', crestCol: [0.72, 0.66, 0.54], shield: 'scutum', weapon: 'spear', greaves: true, beard: [0.5, 0.47, 0.43] },
   skirmisher: { body: 'tunic', skirt: TEAM, helm: 'cap', pelt: true, shield: 'caetra', weapon: 'javelin' },
   hoplite: { body: 'linen', skirt: TEAM, strips: true, helm: 'greek', crest: 'comb', crestCol: TEAM, shield: 'aspis', weapon: 'spear', greaves: true },
-  gaul: { body: 'bare', skirt: [0.45, 0.4, 0.27], trousers: true, helm: null, shield: 'long', weapon: 'sword', hair: [0.66, 0.46, 0.22] },
-  iberian: { body: 'tunic', skirt: TEAM, helm: 'cap', helmCol: LEATHER, crest: 'tail', crestCol: [0.3, 0.13, 0.1], shield: 'long', weapon: 'sword' },
+  gaul: { body: 'bare', skirt: [0.45, 0.4, 0.27], trousers: true, torc: true, beard: [0.62, 0.42, 0.2], helm: null, shield: 'long', weapon: 'sword', hair: [0.66, 0.46, 0.22] },
+  iberian: { body: 'tunic', skirt: TEAM, hem: true, helm: 'cap', helmCol: LEATHER, crest: 'tail', crestCol: [0.3, 0.13, 0.1], shield: 'long', weapon: 'sword' },
   archer: { body: 'tunic', skirt: TEAM, helm: 'cap', helmCol: [0.62, 0.52, 0.36], shield: null, weapon: 'bow' },
   centurion: { body: 'mail', skirt: TEAM, strips: true, helm: 'dome', crest: 'cross', crestCol: [0.86, 0.82, 0.72], shield: 'scutum', weapon: 'sword', greaves: true, cape: true },
-  slinger: { body: 'tunic', skirt: TEAM, helm: null, shield: null, weapon: 'sling', hair: DARK },
+  slinger: { body: 'tunic', skirt: TEAM, hem: true, helm: null, shield: null, weapon: 'sling', hair: DARK },
   cavalry: { body: 'mail', skirt: TEAM, helm: 'dome', crest: 'tail', crestCol: [0.24, 0.14, 0.1], shield: 'parma', weapon: 'spear', cape: true },
-  numidian: { body: 'tunic', skirt: LINEN, helm: null, shield: 'caetra', weapon: 'javelin', hair: [0.14, 0.1, 0.08] },
+  numidian: { body: 'tunic', skirt: TEAM, hem: true, helm: null, shield: 'caetra', weapon: 'javelin', hair: [0.14, 0.1, 0.08] },
+  eques: { body: 'mail', skirt: TEAM, helm: 'dome', crest: 'feathers', crestCol: [0.86, 0.82, 0.72], shield: 'parma', weapon: 'spear', cape: true, coat: DUN },
+  consul: { body: 'bronze', skirt: TEAM, strips: true, helm: 'dome', crest: 'cross', crestCol: TEAM, shield: 'parma', weapon: 'sword', cape: true, greaves: true, coat: DUN },
+  // Lígures: montanheses de túnica curta de lã crua, sem armadura (Diodoro 5.39).
+  peasant: { body: 'tunic', skirt: [0.52, 0.43, 0.31], helm: null, shield: null, weapon: 'spear', hair: [0.3, 0.2, 0.13], beard: [0.32, 0.22, 0.14] },
+  ligurian: { body: 'tunic', skirt: [0.44, 0.38, 0.28], helm: null, shield: 'long', weapon: 'sword', hair: [0.4, 0.28, 0.17], beard: [0.42, 0.29, 0.18], torc: true, pelt: false },
   general: { body: 'bronze', skirt: TEAM, strips: true, helm: 'greek', crest: 'comb', crestCol: TEAM, shield: null, weapon: 'sword', cape: true, greaves: true },
 };
-const mounted = (kind: string) => kind === 'cavalry' || kind === 'numidian' || kind === 'general';
+const mounted = (kind: string) => ['cavalry', 'eques', 'numidian', 'general', 'consul'].includes(kind);
 
 function man(g: Geo, K: Look, y: number, rider: boolean) {
   const lod = g.lod, near = lod === 0, up = (r: Ring[]): Ring[] => r.map(q => [q[0], q[1] + y, q[2], q[3], q[4]]);
-  const sh = 1.4 + y, hip = 0.86 + y, legCol: V3 = K.trousers ? [0.47, 0.36, 0.24] : SKIN, legMat = K.trousers ? L.cloth : L.skin;
+  const sh = 1.4 + y, hip = 0.86 + y, legCol: V3 = K.trousers ? [0.9, 0.82, 0.7] : SKIN, legMat = K.trousers ? L.plaid : L.skin, wool = K.hem ? L.border : L.cloth;
   for (const s of [-1, 1]) {
     if (rider) {
       g.tube(up([[s * 0.1, 0.86, -0.02, 0.09, 0.1], [s * 0.25, 0.78, 0.18, 0.08, 0.085], [s * 0.31, 0.68, 0.28, 0.062, 0.066]]), 7, { col: legCol, mat: legMat });
@@ -111,29 +120,36 @@ function man(g: Geo, K: Look, y: number, rider: boolean) {
   }
   // Túnica, saiote e tronco.
   const low = rider ? 0.72 : 0.56;
-  g.tube(up([[0, low, 0.01, rider ? 0.24 : 0.215, rider ? 0.2 : 0.185], [0, 0.78, 0, 0.19, 0.16], [0, 1.02, 0, 0.155, 0.12]]), 14, { col: K.skirt, mat: L.cloth, tu: 2, dark: 0.35 });
-  if (K.strips) g.tube(up([[0, low + 0.09, 0.01, rider ? 0.235 : 0.212, 0.182], [0, 1.0, 0, 0.165, 0.128]]), 14, { col: K.body === 'linen' ? LINEN : LEATHER, mat: L.strips, tu: 2 });
+  g.tube(up([[0, low, 0.01, rider ? 0.24 : 0.215, rider ? 0.2 : 0.185], [0, 0.78, 0, 0.19, 0.16], [0, 1.02, 0, 0.155, 0.12]]), 14, { col: K.skirt, mat: wool, tu: 2, dark: 0.35 });
+  if (K.strips) g.tube(up([[0, low + 0.09, 0.01, rider ? 0.235 : 0.212, 0.182], [0, 1.0, 0, 0.165, 0.128]]), 14, { col: K.body === 'linen' || K.body === 'mail' ? [0.86, 0.8, 0.68] : LEATHER, mat: L.strips, tu: 2 });
   const torso: Ring[] = [[0, 0.93, 0, 0.172, 0.135], [0, 1.04, 0, 0.16, 0.125], [0, 1.2, 0.004, 0.19, 0.142], [0, 1.32, 0, 0.198, 0.138], [0, 1.4, -0.004, 0.168, 0.112], [0, 1.46, -0.006, 0.085, 0.078]];
-  const wear: Record<Look['body'], Look2> = { mail: { col: IRON, mat: L.mail, gloss: 0.55, tu: 2, tv: 1.2 }, linen: { col: LINEN, mat: L.linen, tu: 2 }, tunic: { col: K.skirt === TEAM ? TEAM : LINEN, mat: L.cloth, tu: 2 }, bare: { col: SKIN, mat: L.skin, tu: 2 }, bronze: { col: BRONZE, mat: L.metal, gloss: 0.9 } };
+  const wear: Record<Look['body'], Look2> = { mail: { col: IRON, mat: L.mail, gloss: 0.55, tu: 2, tv: 1.2 }, linen: { col: LINEN, mat: L.linen, tu: 2 }, tunic: { col: K.hem ? [0.86, 0.8, 0.68] : K.skirt === TEAM ? TEAM : LINEN, mat: L.cloth, tu: 2 }, bare: { col: SKIN, mat: L.skin, tu: 2 }, bronze: { col: BRONZE, mat: L.metal, gloss: 0.9 } };
   g.tube(up(torso), 14, { ...wear[K.body], dark: 0.25 });
   if (lod < 2) g.tube(up([[0, 0.99, 0, 0.176, 0.14], [0, 1.045, 0, 0.174, 0.138]]), 12, { col: LEATHER, mat: L.plain, gloss: 0.15 });
   if (near && (K.body === 'mail' || K.body === 'linen')) for (const s of [-1, 1]) g.tube(up([[s * 0.1, 1.2, 0.142, 0.05, 0.014], [s * 0.115, 1.38, 0.105, 0.055, 0.016], [s * 0.12, 1.44, 0, 0.055, 0.02], [s * 0.115, 1.36, -0.12, 0.055, 0.016]]), 6, { ...wear[K.body], tu: 0.6 });
   if (near && K.shield !== 'caetra') g.tube([[0.12, 1.42 + y, 0.06, 0.02, 0.012], [-0.02, 1.2 + y, 0.155, 0.02, 0.01], [-0.17, 0.98 + y, 0.08, 0.02, 0.012]], 4, { col: DARK, mat: L.plain });
 
+  if (K.plate) { // peitoral quadrado com correias cruzadas
+    const b: Look2 = { col: BRONZE, mat: L.metal, gloss: 0.85 }; g.box(0.21, 0.21, 0.02, [0, 1.25 + y, 0.146], b);
+    if (lod < 2) { g.box(0.19, 0.19, 0.02, [0, 1.25 + y, -0.143], b); for (const s of [-1, 1]) g.tube(up([[s * 0.095, 1.34, 0.146, 0.02, 0.008], [s * 0.125, 1.435, 0.03, 0.022, 0.012], [s * 0.095, 1.34, -0.143, 0.02, 0.008]]), 4, { col: DARK, mat: L.plain }); }
+    if (near) g.tube([[0, 1.25 + y, 0.155, 0.055, 0.055], [0, 1.25 + y, 0.17, 0.03, 0.03], [0, 1.25 + y, 0.175, 0.002, 0.002]], 10, { ...b, gloss: 1 });
+  }
+  if (K.torc && lod < 2) g.tube(up([[0, 1.445, 0.004, 0.082, 0.084], [0, 1.458, 0.008, 0.088, 0.092], [0, 1.471, 0.004, 0.08, 0.082]]), 10, { col: [0.86, 0.66, 0.3], mat: L.metal, gloss: 1 });
   // Cabeça, elmo e cabelo.
   const hq = { tag: T.head, piv: [0, sh, 0] as V3 };
   g.tube(up([[0, 1.43, -0.005, 0.055, 0.058], [0, 1.52, 0.005, 0.052, 0.058]]), 8, { col: SKIN, mat: L.skin, ...hq });
   g.tube(up([[0, 1.505, 0.03, 0.035, 0.04], [0, 1.54, 0.022, 0.06, 0.076], [0, 1.6, 0.012, 0.074, 0.092], [0, 1.67, 0.008, 0.079, 0.097], [0, 1.74, 0, 0.066, 0.082], [0, 1.785, -0.004, 0.012, 0.014]]), 10, { col: SKIN, mat: L.face, ...hq });
   if (near) g.tube(up([[0, 1.585, 0.112, 0.016, 0.014], [0, 1.645, 0.1, 0.009, 0.01]]), 4, { col: SKIN, mat: L.skin, ...hq });
+  if (K.beard && lod < 2) g.tube(up([[0, 1.49, 0.075, 0.018, 0.016], [0, 1.53, 0.07, 0.052, 0.046], [0, 1.575, 0.062, 0.066, 0.054], [0, 1.6, 0.05, 0.05, 0.05]]), 8, { col: K.beard, mat: L.hair, ...hq });
   const metal: Look2 = { col: K.helmCol ?? BRONZE, mat: K.helmCol ? L.plain : L.metal, gloss: K.helmCol ? 0.1 : 0.85, ...hq };
   if (K.helm === 'dome' || K.helm === 'greek') {
     g.tube(up([[0, 1.655, -0.004, 0.112, 0.128], [0, 1.67, -0.004, 0.096, 0.112], [0, 1.74, -0.006, 0.088, 0.103], [0, 1.8, -0.008, 0.062, 0.073], [0, 1.84, -0.008, 0.022, 0.024], [0, 1.87, -0.008, 0.012, 0.012]]), 12, metal);
-    if (lod < 2) { g.tube(up([[0, 1.67, -0.09, 0.08, 0.02], [0, 1.6, -0.115, 0.088, 0.02], [0, 1.565, -0.155, 0.1, 0.014]]), 8, metal); for (const s of [-1, 1]) g.quad([s * 0.09, 1.66 + y, 0.03], [s * 0.076, 1.66 + y, 0.085], [s * 0.06, 1.55 + y, 0.098], [s * 0.078, 1.545 + y, 0.045], metal); }
+    if (lod < 2) { g.tube(up([[0, 1.67, -0.09, 0.08, 0.02], [0, 1.6, -0.115, 0.088, 0.02], [0, 1.565, -0.155, 0.1, 0.014]]), 8, metal); for (const s of [-1, 1]) g.quad([s * 0.096, 1.67 + y, 0.012], [s * 0.078, 1.67 + y, 0.082], [s * 0.05, 1.53 + y, 0.108], [s * 0.08, 1.525 + y, 0.03], metal); }
   } else if (K.helm === 'cap') g.tube(up([[0, 1.65, 0, 0.09, 0.106], [0, 1.72, -0.004, 0.087, 0.102], [0, 1.79, -0.008, 0.05, 0.06], [0, 1.815, -0.008, 0.006, 0.006]]), 10, { ...metal, col: K.helmCol ?? LEATHER, mat: L.plain, gloss: 0.1 });
   if (K.pelt) g.tube(up([[0, 1.3, -0.15, 0.13, 0.03], [0, 1.5, -0.12, 0.11, 0.045], [0, 1.68, -0.06, 0.1, 0.09], [0, 1.79, 0, 0.09, 0.075], [0, 1.75, 0.09, 0.05, 0.05]]), 8, { col: [0.5, 0.42, 0.33], mat: L.hair, ...hq });
   if (K.hair) { g.tube(up([[0, 1.5, -0.075, 0.07, 0.04], [0, 1.6, -0.035, 0.088, 0.082], [0, 1.7, -0.012, 0.09, 0.1], [0, 1.78, -0.008, 0.06, 0.07], [0, 1.805, -0.006, 0.006, 0.006]]), 10, { col: K.hair, mat: L.hair, ...hq }); }
   const cq: Look2 = { col: K.crestCol ?? TEAM, mat: L.hair, ...hq };
-  if (K.crest === 'feathers') { if (lod < 2) for (const s of [-1, 0, 1]) g.quad([s * 0.02 - 0.012, 1.82 + y, -0.01], [s * 0.02 + 0.012, 1.82 + y, -0.01], [s * 0.075 + 0.02, 2.13 + y - Math.abs(s) * 0.03, -0.05], [s * 0.075 - 0.02, 2.13 + y - Math.abs(s) * 0.03, -0.05], cq); else g.quad([-0.02, 1.8 + y, 0], [0.02, 1.8 + y, 0], [0.06, 2.1 + y, -0.04], [-0.06, 2.1 + y, -0.04], cq); }
+  if (K.crest === 'feathers') { if (lod < 2) for (const s of [-1, 0, 1]) g.quad([s * 0.016 - 0.018, 1.82 + y, -0.01], [s * 0.016 + 0.018, 1.82 + y, -0.01], [s * 0.052 + 0.009, 2.2 + y - Math.abs(s) * 0.05, -0.08], [s * 0.052 - 0.009, 2.2 + y - Math.abs(s) * 0.05, -0.08], cq); else g.quad([-0.02, 1.8 + y, 0], [0.02, 1.8 + y, 0], [0.05, 2.18 + y, -0.06], [-0.05, 2.18 + y, -0.06], cq); }
   if (K.crest === 'tail') g.tube(up([[0, 1.5, -0.2, 0.012, 0.012], [0, 1.68, -0.18, 0.03, 0.03], [0, 1.82, -0.1, 0.028, 0.03], [0, 1.865, -0.01, 0.014, 0.016]]), 6, cq);
   if (K.crest === 'comb') g.tube(up([[0, 1.58, -0.17, 0.014, 0.03], [0, 1.74, -0.16, 0.02, 0.055], [0, 1.87, -0.08, 0.022, 0.06], [0, 1.91, 0.02, 0.022, 0.055], [0, 1.84, 0.12, 0.014, 0.03]]), 6, cq);
   if (K.crest === 'cross') g.tube(up([[-0.17, 1.8, 0, 0.03, 0.02], [-0.1, 1.9, 0, 0.055, 0.028], [0, 1.94, 0, 0.06, 0.03], [0.1, 1.9, 0, 0.055, 0.028], [0.17, 1.8, 0, 0.03, 0.02]]), 6, cq);
@@ -161,12 +177,13 @@ function man(g: Geo, K: Look, y: number, rider: boolean) {
   } else if (K.weapon === 'sling') W([[0, -0.5, 0, 0.03, 0.03], [0, -0.42, 0, 0.012, 0.012], [0, 0, 0, 0.01, 0.01]], { col: LEATHER, mat: L.plain });
   else { const l = K.weapon === 'spear' ? 1.55 : 0.85, b = K.weapon === 'spear' ? -0.82 : -0.5; W([[0, b, 0, 0.016, 0.016], [0, l, 0, 0.014, 0.014]], { col: WOOD, mat: L.wood }, 5); W([[0, l - 0.03, 0, 0.016, 0.016], [0, l + 0.08, 0, 0.008, 0.034], [0, l + 0.27, 0, 0.001, 0.002]], { col: [0.7, 0.71, 0.73], mat: L.metal, gloss: 0.9 }); }
   const sq = { tag: T.armL, piv: al };
-  if (K.shield === 'scutum') { g.shield([-0.17, 0.98 + y, 0.33], 0.34, 0.6, 3.2, 0.13, 0.015, { col: TEAM, mat: L.scutum, ...sq }); if (lod < 2) g.tube(up([[-0.17, 0.8, 0.345, 0.012, 0.01], [-0.17, 0.98, 0.35, 0.055, 0.045], [-0.17, 1.16, 0.345, 0.012, 0.01]]), 7, { col: BRONZE, mat: L.metal, gloss: 0.8, ...sq }); }
+  if (K.shield === 'scutum') { g.shield([-0.17, 0.98 + y, 0.33], 0.365, 0.61, 4.6, 0.15, 0.02, { col: TEAM, mat: L.scutum, ...sq }); if (lod < 2) { g.tube(up([[-0.17, 0.46, 0.345, 0.008, 0.008], [-0.17, 0.8, 0.352, 0.016, 0.014], [-0.17, 0.98, 0.356, 0.036, 0.034], [-0.17, 1.16, 0.352, 0.016, 0.014], [-0.17, 1.5, 0.345, 0.008, 0.008]]), 6, { col: [0.36, 0.25, 0.16], mat: L.wood, ...sq }); g.box(0.2, 0.11, 0.05, [-0.17, 0.98 + y, 0.372], { col: [0.5, 0.49, 0.48], mat: L.metal, gloss: 0.7, ...sq }); } }
   if (K.shield === 'aspis' || K.shield === 'parma') g.shield([-0.2, 1.02 + y, 0.29], K.shield === 'parma' ? 0.37 : 0.43, K.shield === 'parma' ? 0.37 : 0.43, 2, 0, 0.1, { col: TEAM, mat: L[K.shield], gloss: 0.25, ...sq });
   if (K.shield === 'long') { g.shield([-0.18, 0.98 + y, 0.31], 0.29, 0.6, 2.3, 0.02, 0.03, { col: TEAM, mat: L.long, ...sq }); if (lod < 2) g.tube(up([[-0.18, 0.86, 0.335, 0.03, 0.01], [-0.18, 0.98, 0.34, 0.07, 0.05], [-0.18, 1.1, 0.335, 0.03, 0.01]]), 7, { col: IRON, mat: L.metal, gloss: 0.7, ...sq }); }
   if (K.shield === 'caetra') g.shield([-0.21, 1.08 + y, 0.28], 0.29, 0.29, 2, 0, 0.06, { col: TEAM, mat: L.caetra, ...sq });
 }
 
+const coatOf = (kind: string): V3 => LOOKS[kind].coat ?? (kind === 'general' ? [0.86, 0.84, 0.8] : [0.6, 0.42, 0.29]);
 function horse(g: Geo, coat: V3) {
   const lod = g.lod, hide: Look2 = { col: coat, mat: L.horse, gloss: 0.12, tu: 2, tv: 2 }, mane: V3 = [0.16, 0.12, 0.1];
   g.tube([[0, 1.22, -0.86, 0.07, 0.1], [0, 1.24, -0.76, 0.19, 0.22], [0, 1.2, -0.5, 0.27, 0.31], [0, 1.15, -0.1, 0.275, 0.31], [0, 1.15, 0.3, 0.265, 0.33], [0, 1.2, 0.58, 0.22, 0.32], [0, 1.24, 0.78, 0.1, 0.18]], 14, hide);
@@ -180,34 +197,36 @@ function horse(g: Geo, coat: V3) {
   for (const [x, tag, hind] of [[-0.14, T.h1, 0], [0.14, T.h2, 0], [-0.15, T.h3, 1], [0.15, T.h4, 1]] as const) {
     const z = hind ? -0.6 : 0.56, piv: V3 = [x, 1.05, z], q = { tag, piv }, k = hind ? 1 : 0;
     g.tube(hind ? [[x, 0.54, z - 0.13, 0.042, 0.055], [x, 0.74, z - 0.03, 0.07, 0.1], [x, 0.95, z + 0.02, 0.1, 0.16], [x * 0.8, 1.2, z, 0.1, 0.18]] : [[x, 0.54, z, 0.045, 0.05], [x, 0.74, z, 0.06, 0.075], [x, 0.95, z, 0.085, 0.12], [x * 0.8, 1.15, z, 0.08, 0.14]], 8, { ...hide, ...q });
-    g.tube([[x, 0.09, z - k * 0.1, 0.036, 0.04], [x, 0.18, z - k * 0.12, 0.032, 0.036], [x, 0.4, z - k * 0.13, 0.034, 0.04], [x, 0.56, z - k * 0.13, 0.044, 0.054]], 7, { ...hide, ...q, dark: 0.45 });
+    g.tube([[x, 0.09, z - k * 0.1, 0.036, 0.04], [x, 0.18, z - k * 0.12, 0.032, 0.036], [x, 0.4, z - k * 0.13, 0.034, 0.04], [x, 0.56, z - k * 0.13, 0.044, 0.054]], 7, coat === DUN ? { ...hide, col: tag === T.h1 || hind ? [0.94, 0.9, 0.84] : [0.3, 0.22, 0.16], ...q } : { ...hide, ...q, dark: 0.45 });
     if (lod < 2) g.tube([[x, 0, z + 0.03 - k * 0.1, 0.055, 0.065], [x, 0.09, z - k * 0.1, 0.038, 0.042]], 7, { col: [0.2, 0.17, 0.14], mat: L.plain, ...q });
   }
 }
 
 // lod 0: de perto; 1: meia distância; 2: longe e sombras.
 export function soldierModel(kind: string, lod: number): VertexData {
-  const g = new Geo(lod), m = mounted(kind); if (m) horse(g, kind === 'general' ? [0.86, 0.84, 0.8] : [0.6, 0.42, 0.29]);
+  const g = new Geo(lod), m = mounted(kind); if (m) horse(g, coatOf(kind));
   man(g, LOOKS[kind], m ? 0.62 : 0, m); return g.data();
 }
 // Versão mínima: sombras e tropas muito distantes.
 export function miniModel(kind: string): VertexData {
   const g = new Geo(2), K = LOOKS[kind], m = mounted(kind), y = m ? 0.62 : 0, piv: V3 = [0, 1.4 + y, 0];
   if (m) {
-    const q: Look2 = { col: kind === 'general' ? [0.86, 0.84, 0.8] : [0.6, 0.42, 0.29], mat: L.horse }; g.tube([[0, 1.22, -0.84, 0.08, 0.1], [0, 1.17, -0.1, 0.27, 0.32], [0, 1.22, 0.76, 0.12, 0.2]], 8, q); g.tube([[0, 1.25, 0.6, 0.14, 0.26], [0, 1.95, 1.05, 0.08, 0.14], [0, 1.65, 1.48, 0.05, 0.06]], 6, q);
+    const q: Look2 = { col: coatOf(kind), mat: L.horse }; g.tube([[0, 1.22, -0.84, 0.08, 0.1], [0, 1.17, -0.1, 0.27, 0.32], [0, 1.22, 0.76, 0.12, 0.2]], 8, q); g.tube([[0, 1.25, 0.6, 0.14, 0.26], [0, 1.95, 1.05, 0.08, 0.14], [0, 1.65, 1.48, 0.05, 0.06]], 6, q);
     for (const [x, z, t] of [[-0.14, 0.56, T.h1], [0.14, 0.56, T.h2], [-0.15, -0.65, T.h3], [0.15, -0.65, T.h4]]) g.tube([[x, 0, z, 0.045, 0.045], [x, 1.05, z, 0.08, 0.1]], 6, { ...q, tag: t, piv: [x, 1.05, z] });
   } else for (const s of [-1, 1]) g.tube([[s * 0.1, 0, 0.02, 0.05, 0.06], [s * 0.1, 0.8, 0, 0.09, 0.1]], 6, { col: K.trousers ? [0.47, 0.36, 0.24] : SKIN, mat: L.plain, tag: s < 0 ? T.legL : T.legR, piv: [s * 0.1, 0.86, 0] });
   g.tube([[0, 0.56 + y, 0, 0.21, 0.18], [0, 1 + y, 0, 0.16, 0.13]], 8, { col: K.skirt, mat: L.cloth }); g.tube([[0, 0.95 + y, 0, 0.17, 0.14], [0, 1.32 + y, 0, 0.26, 0.15], [0, 1.47 + y, 0, 0.08, 0.08]], 8, { col: K.body === 'mail' ? IRON : K.body === 'bronze' ? BRONZE : K.body === 'bare' ? SKIN : K.body === 'linen' ? LINEN : K.skirt, mat: K.body === 'mail' ? L.mail : L.plain });
   g.tube([[0, 1.46 + y, 0, 0.055, 0.06], [0, 1.66 + y, 0, 0.1, 0.115], [0, 1.85 + y, 0, 0.02, 0.02]], 8, { col: K.helm === 'cap' ? LEATHER : K.helm ? BRONZE : K.hair ?? SKIN, mat: L.plain, tag: T.head, piv });
-  const sq = { tag: T.armL, piv: [-0.225, 1.4 + y, 0] as V3 }, mat = K.shield ? L[K.shield] : 0; if (K.shield) { const big = K.shield === 'scutum' || K.shield === 'long', r = K.shield === 'caetra' ? 0.29 : 0.41; g.shield([-0.18, (big ? 0.98 : 1.03) + y, 0.31], big ? 0.32 : r, big ? 0.6 : r, 2.4, big ? 0.08 : 0, 0.03, { col: TEAM, mat, ...sq }); }
+  const sq = { tag: T.armL, piv: [-0.225, 1.4 + y, 0] as V3 }, mat = K.shield ? L[K.shield] : 0; if (K.shield) { const big = K.shield === 'scutum' || K.shield === 'long', r = K.shield === 'caetra' ? 0.29 : 0.41; g.shield([-0.18, (big ? 0.98 : 1.03) + y, 0.31], big ? 0.32 : r, big ? 0.6 : r, K.shield === 'scutum' ? 4.2 : 2.4, big ? 0.08 : 0, 0.03, { col: TEAM, mat, ...sq }); }
   if (K.weapon === 'spear') g.tube([[0.245, 0.04 + y, 0, 0.018, 0.018], [0.245, 2.6 + y, 0, 0.016, 0.016]], 5, { col: WOOD, mat: L.wood, tag: T.spear, piv: [0.245, 1.4 + y, 0.86 + y] });
   return g.data();
 }
-export function standardModel(): VertexData {
+export function standardModel(emblem = L.flag): VertexData {
   const g = new Geo();
-  g.tube([[0, 0, 0, 0.032, 0.032], [0, 3.7, 0, 0.024, 0.024]], 6, { col: WOOD, mat: L.wood }); g.box(0.86, 0.045, 0.045, [0, 3.45, 0.04], { col: WOOD, mat: L.wood });
+  g.tube([[0, 0, 0, 0.032, 0.032], [0, 3.7, 0, 0.024, 0.024]], 6, { col: WOOD, mat: L.wood }); g.box(1.08, 0.05, 0.05, [0, 3.45, 0.04], { col: WOOD, mat: L.wood });
   g.tube([[0, 3.7, 0, 0.03, 0.03], [0, 3.76, 0, 0.09, 0.09], [0, 3.8, 0, 0.03, 0.03], [0, 3.92, 0, 0.055, 0.03], [0, 4.06, 0, 0.002, 0.002]], 8, { col: BRONZE, mat: L.metal, gloss: 0.9 });
-  const c = { tag: T.cloth, piv: [0, 3.45, 0] as V3 }; g.quad([-0.38, 2.6, 0.05], [0.38, 2.6, 0.05], [0.38, 3.43, 0.05], [-0.38, 3.43, 0.05], { col: TEAM, mat: L.cloth, ...c }); for (const f of [0.056, 0.044]) g.quad([-0.38, 2.6, f], [0.38, 2.6, f], [0.38, 2.68, f], [-0.38, 2.68, f], { col: BRONZE, mat: L.cloth, ...c });
+  const c = { tag: T.cloth, piv: [0, 3.45, 0] as V3 }; // Pano comprido terminado em ponta, com a coroa de louros.
+  g.quad([-0.48, 2.42, 0.05], [0.48, 2.42, 0.05], [0.48, 3.43, 0.05], [-0.48, 3.43, 0.05], { col: TEAM, mat: emblem, ...c }); g.quad([0, 2.05, 0.05], [0.48, 2.42, 0.05], [0, 2.43, 0.05], [-0.48, 2.42, 0.05], { col: TEAM, mat: L.cloth, ...c });
+  for (const s of [-1, 1]) for (const f of [0.056, 0.044]) g.quad([0, 2.05, f], [s * 0.48, 2.42, f], [s * 0.48, 2.5, f], [0, 2.13, f], { col: BRONZE, mat: L.cloth, ...c });
   return g.data();
 }
 export function dartModel(): VertexData { const g = new Geo(); g.tube([[0, 0, -0.6, 0.014, 0.014], [0, 0, 0.55, 0.013, 0.013]], 4, { col: WOOD, mat: L.wood }); g.tube([[0, 0, 0.55, 0.012, 0.012], [0, 0, 0.62, 0.03, 0.01], [0, 0, 0.85, 0.001, 0.001]], 4, { col: IRON, mat: L.metal, gloss: 0.8 }); return g.data(); }
@@ -229,6 +248,50 @@ export function houseModel(): VertexData {
   return g.data();
 }
 
+// Muro baixo de pedra seca, comum na Apúlia.
+export function wallModel(): VertexData {
+  const g = new Geo(2); let k = 9; const rn = () => ((k = (k * 16807) % 2147483647) / 2147483647);
+  for (let row = 0; row < 2; row++) for (let i = 0; i < 9; i++) { const w = 0.72, t = 0.9 - row * 0.05 + rn() * 0.2, v = 0.55 + rn() * 0.2; g.box(w * t, 0.34, 0.62 - row * 0.12, [-2.7 + i * 0.67 + row * 0.25, 0.08 + row * 0.33 + rn() * 0.05, (rn() - 0.5) * 0.1], { col: [v, v * 0.94, v * 0.82], mat: L.plain }, (rn() - 0.5) * 0.2); }
+  return g.data();
+}
+// Cercado da aldeia: cerca de varas que segue o relevo, cabanas redondas de palha e um portão.
+export function yardModel(rad: number, drop: (x: number, z: number) => number, seed: number, gate: number): VertexData {
+  const g = new Geo(1); let k = seed * 7919 + 3; const rn = () => ((k = (k * 16807) % 2147483647) / 2147483647), bark: Look2 = { col: [0.36, 0.26, 0.17], mat: L.wood }, n = Math.round(rad * 3.4), R = rad - 0.4;
+  const at = (i: number): V3 => { const a = (i / n) * 6.2832, q = R * (1 + 0.025 * Math.sin(a * 5 + seed)), x = Math.cos(a) * q, z = Math.sin(a) * q; return [x, drop(x, z), z]; };
+  for (let i = 0; i < n; i++) {
+    const p = at(i), q = at(i + 1), h = 1.25 + rn() * 0.35, a = (i / n) * 6.2832, open = Math.abs(Math.atan2(Math.sin(a - gate), Math.cos(a - gate))) < 1.5 / R;
+    g.tube([[p[0], p[1] - 0.3, p[2], 0.07, 0.07], [p[0] + (rn() - 0.5) * 0.08, p[1] + h, p[2], 0.05, 0.05]], 5, bark);
+    const c = { ...bark, col: (open ? [0.5, 0.25, 0.13] : [0.42 + rn() * 0.1, 0.32 + rn() * 0.06, 0.21]) as V3, tu: 3 }; g.quad([p[0], p[1] - 0.1, p[2]], [q[0], q[1] - 0.1, q[2]], [q[0], q[1] + (open ? 1.3 : 0.95), q[2]], [p[0], p[1] + (open ? 1.3 : 0.95), p[2]], c);
+  }
+  const huts = rad > 16 ? [[-0.38, 0.3, 3.4], [0.42, 0.22, 2.9], [0.02, -0.45, 3.1]] : [[-0.3, 0.1, 3.2], [0.42, -0.15, 2.7]];
+  for (const [a, b, w] of huts) {
+    const x = a * rad, z = b * rad, y = drop(x, z), wall: Look2 = { col: [0.6, 0.5, 0.37], mat: L.plain, tu: 6, tv: 2 }, straw: Look2 = { col: [0.86, 0.68, 0.38], mat: L.hair, tu: 9, tv: 2 };
+    g.tube([[x, y - 0.5, z, w, w], [x, y + 1.75, z, w, w]], 20, wall); g.tube([[x, y + 1.35, z, w + 1, w + 1], [x, y + 1.6, z, w + 0.95, w + 0.95], [x, y + 3, z, w * 0.52, w * 0.52], [x, y + 3.9, z, 0.32, 0.32], [x, y + 4.2, z, 0.02, 0.02]], 20, { ...straw, dark: 0.3 });
+    for (const t of [0.35, 0.68]) g.tube([[x, y + 1.6 + t * 2.1, z, (w + 0.95) * (1 - t * 0.86) + 0.06, (w + 0.95) * (1 - t * 0.86) + 0.06], [x, y + 1.72 + t * 2.1, z, (w + 0.95) * (1 - t * 0.92) + 0.04, (w + 0.95) * (1 - t * 0.92) + 0.04]], 20, { col: [0.62, 0.46, 0.25], mat: L.hair, tu: 9 });
+    const d = Math.cos(gate), e = Math.sin(gate); g.box(1.1, 1.7, 0.2, [x + d * w, y + 0.7, z + e * w], { col: [0.15, 0.1, 0.07], mat: L.wood }, Math.PI / 2 - gate);
+  }
+  for (let i = 0; i < 5; i++) { const a = rn() * 6.28, q = rad * (0.72 + rn() * 0.12), x = Math.cos(a) * q, z = Math.sin(a) * q, y = drop(x, z); g.tube([[x, y - 0.1, z, 0.34, 0.34], [x, y + 0.35, z, 0.42, 0.42], [x, y + 0.75, z, 0.32, 0.32]], 9, { col: [0.55, 0.36, 0.22], mat: L.wood }); }
+  return g.data();
+}
+// Mastro da praça, com um pano rasgado de lã crua e um nó pintado.
+export function poleModel(): VertexData {
+  const g = new Geo(); g.tube([[0, -0.4, 0, 0.13, 0.13], [0, 9, 0, 0.07, 0.07]], 8, { col: WOOD, mat: L.wood }); const c = { tag: T.cloth, piv: [0, 8.6, 0] as V3, col: [0.78, 0.74, 0.66] as V3 };
+  g.quad([0.08, 6.6, 0], [2.7, 6.85, 0], [2.75, 8.5, 0], [0.08, 8.6, 0], { ...c, mat: L.long }); g.tube([[0, -0.1, 0, 1.3, 1.3], [0, 0.25, 0, 1.1, 1.1], [0, 0.3, 0, 0.05, 0.05]], 9, { col: [0.6, 0.56, 0.48], mat: L.plain }); return g.data();
+}
+// Cidade da Magna Grécia, vista de longe: muralha, casas de telha e templo dórico.
+export function cityModel(): VertexData {
+  const g = new Geo(2), stone: Look2 = { col: [0.8, 0.73, 0.6], mat: L.plain, tu: 6, tv: 2 }, roof: Look2 = { col: [0.66, 0.37, 0.25], mat: L.tile, tu: 5, tv: 2 }; let k = 21; const rn = () => ((k = (k * 16807) % 2147483647) / 2147483647);
+  const gable = (x: number, y: number, z: number, w: number, d: number, h: number, wall: Look2) => { g.box(w, h, d, [x, y + h / 2, z], wall); const t = y + h + d * 0.22, e = 0.5; g.quad([x - w / 2 - e, y + h, z - d / 2 - e], [x + w / 2 + e, y + h, z - d / 2 - e], [x + w / 2 + e, t, z], [x - w / 2 - e, t, z], roof, false, norm([0, 1, -0.5])); g.quad([x - w / 2 - e, y + h, z + d / 2 + e], [x + w / 2 + e, y + h, z + d / 2 + e], [x + w / 2 + e, t, z], [x - w / 2 - e, t, z], roof, false, norm([0, 1, 0.5])); for (const s of [-1, 1]) g.quad([x + (s * w) / 2, y + h, z - d / 2], [x + (s * w) / 2, y + h, z + d / 2], [x + (s * w) / 2, t, z], [x + (s * w) / 2, t, z], wall); };
+  // Colina em patamares, muralha e torres.
+  g.tube([[0, -24, 0, 96, 66], [0, 2, 0, 80, 52], [0, 9, 4, 56, 36], [0, 17, 8, 26, 18], [0, 18, 8, 0.1, 0.1]], 28, { col: [0.5, 0.47, 0.3], mat: L.plain, tu: 20, tv: 8 });
+  for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.283, b = ((i + 1) / 26) * 6.283, x = Math.cos(a) * 78, z = Math.sin(a) * 50, X = Math.cos(b) * 78, Z = Math.sin(b) * 50; g.box(Math.hypot(X - x, Z - z) + 0.6, 12, 2.2, [(x + X) / 2, 3, (z + Z) / 2], stone, -Math.atan2(Z - z, X - x)); if (i % 3 === 0) g.box(6, 19, 6, [x, 5, z], { ...stone, col: [0.74, 0.67, 0.55] }, a); }
+  for (let i = 0; i < 64; i++) { const a = rn() * 6.283, r = 0.52 + rn() * 0.4, x = Math.cos(a) * 74 * r, z = Math.sin(a) * 46 * r + 3, y = 9 - 9 * Math.max(0, (r - 0.7) / 0.3), v = 0.8 + rn() * 0.2; gable(x, y - 3, z, 7 + rn() * 7, 5 + rn() * 4, 6 + rn() * 5, { col: [0.88 * v, 0.81 * v, 0.68 * v], mat: L.plain, tu: 3 }); }
+  // Templo: estilóbata, peristilo e frontão.
+  const T0 = 17.5, tz = 8, marble: Look2 = { col: [0.9, 0.85, 0.74], mat: L.plain }; g.box(34, 1.6, 17, [0, T0 + 0.8, tz], marble); g.box(24, 8, 9, [0, T0 + 5, tz], { ...marble, col: [0.72, 0.62, 0.5] });
+  for (let i = 0; i < 9; i++) for (const s of [-1, 1]) g.tube([[-15.2 + i * 3.8, T0 + 1.6, tz + s * 7.2, 0.85, 0.85], [-15.2 + i * 3.8, T0 + 9, tz + s * 7.2, 0.66, 0.66]], 12, marble); for (const x of [-15.2, 15.2]) for (const z of [-3.6, 0, 3.6]) g.tube([[x, T0 + 1.6, tz + z, 0.85, 0.85], [x, T0 + 9, tz + z, 0.66, 0.66]], 12, marble);
+  g.box(34, 1.9, 17, [0, T0 + 10, tz], { ...marble, col: [0.84, 0.74, 0.6] }); gable(0, T0 + 10.9, tz, 34, 17, 0.4, marble);
+  return g.data();
+}
 // ---------- Vegetação: tronco e recortes de folhagem ----------
 let r = 1; const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
 export interface Tree { trunk: VertexData; leaves: VertexData }
