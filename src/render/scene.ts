@@ -248,7 +248,7 @@ export class View {
         const row = this.row; row[0] = x; row[1] = y; row[2] = z; row[3] = A[j + 2] + dh * k; row[4] = st; row[5] = sT; row[6] = ph; row[7] = horse ? -sd : sd; row[8] = t[0] * tone; row[9] = t[1] * tone; row[10] = t[2] * tone; row[11] = sel; row[12] = 0.95 + sd * 0.1; row[13] = gx; row[14] = gz; row[15] = 0;
         if (st !== 4 && (sel || u.id === this.over)) { // de longe a marca cresce um pouco, para continuar visível
           const o = u.id === this.over && !sel ? this.overTint : null, far = Math.sqrt(d2), s = (horse ? 2.5 : 1.35) + far * 0.004;
-          this.marks.add(x, y, z, s, o ? o[0] : 1, o ? o[1] : 0.86, o ? o[2] : 0.55, (o ? o[3] : 0.55) * (st === 9 ? 0.4 : 1), gx, gz, 0, 0, 0, 0, 0, 0);
+          this.marks.add(x, y, z, s, o ? o[0] : 0.26, o ? o[1] : 0.95, o ? o[2] : 0.2, (o ? o[3] : 0.44) * (st === 9 ? 0.4 : 1), gx, gz, 0, 0, 0, 0, 0, 0);
         }
         b.put(row); if (d2 < 640 * 640) this.shade.get(model)!.put(row); this.drawn++;
         // Flecha acesa na mão, para reconhecer de longe quem usa fogo.

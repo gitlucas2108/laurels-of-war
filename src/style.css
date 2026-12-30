@@ -40,7 +40,7 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .card span { display: block; font-size: 12px; font-variant-numeric: tabular-nums; }
 .card .meter { height: 4px; margin-top: 3px; }
 .card.boss { width: 62px; border: 2px solid var(--gold); background: linear-gradient(rgba(122, 86, 28, .95), rgba(52, 34, 14, .95)); } .card.boss svg { stroke: #ffe08a; } .card em { display: block; font: 600 10.5px Georgia, serif; color: #ffe08a; margin: -2px 0 1px; }
-.card.sel { border-color: var(--gold); background: rgba(112, 82, 36, .9); }
+.card.sel { border-color: #7dff5a; box-shadow: 0 0 0 1px #7dff5a; background: rgba(52, 92, 36, .92); }
 .card.fight::after { content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: #ff7a45; }
 .card.rout { opacity: .5; border-style: dashed; } .card.gone { opacity: .22; }
 #orders { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; pointer-events: none; }
