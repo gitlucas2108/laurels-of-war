@@ -95,7 +95,7 @@ export class Geo {
 
 interface Look {
   body: 'mail' | 'linen' | 'tunic' | 'bare' | 'bronze'; skirt: Col; strips?: boolean; helm: 'dome' | 'cap' | 'greek' | null; helmCol?: V3; crest?: 'feathers' | 'tail' | 'comb' | 'cross' | null; plate?: boolean; hem?: boolean; torc?: boolean; beard?: V3; crestCol?: Col;
-  shield: 'scutum' | 'aspis' | 'parma' | 'long' | 'caetra' | null; weapon: 'sword' | 'spear' | 'javelin' | 'sling' | 'bow'; cape?: boolean; greaves?: boolean; trousers?: boolean; hair?: V3; pelt?: boolean; coat?: V3;
+  shield: 'scutum' | 'aspis' | 'parma' | 'long' | 'caetra' | null; weapon: 'sword' | 'spear' | 'javelin' | 'sling' | 'bow'; sun?: boolean; cape?: boolean; greaves?: boolean; trousers?: boolean; hair?: V3; pelt?: boolean; coat?: V3;
   // Só para líderes e generais.
   medals?: boolean; shoulders?: boolean; sash?: boolean; band?: boolean; wings?: boolean; gilt?: boolean; tall?: number; capeCol?: V3; peltCol?: V3; tack?: boolean; rich?: boolean;
 }
@@ -108,6 +108,8 @@ const LOOKS: Record<string, Look> = {
   spearman: { body: 'mail', skirt: TEAM, strips: true, helm: 'dome', crest: 'tail', crestCol: [0.72, 0.66, 0.54], shield: 'scutum', weapon: 'spear', greaves: true, beard: [0.5, 0.47, 0.43] },
   skirmisher: { body: 'tunic', skirt: TEAM, helm: 'cap', pelt: true, shield: 'caetra', weapon: 'javelin' },
   hoplite: { body: 'linen', skirt: TEAM, strips: true, helm: 'greek', crest: 'comb', crestCol: TEAM, shield: 'aspis', weapon: 'spear', greaves: true },
+  mercenary: { body: 'linen', skirt: [0.2, 0.34, 0.5], strips: true, helm: 'greek', crest: 'comb', crestCol: WHITE, shield: 'aspis', sun: true, weapon: 'spear', greaves: true },
+  mercchief: { body: 'bronze', skirt: [0.2, 0.34, 0.5], strips: true, helm: 'greek', crest: 'comb', tall: 1.25, crestCol: WHITE, shield: 'aspis', sun: true, weapon: 'spear', greaves: true, cape: true, shoulders: true, sash: true },
   gaul: { body: 'bare', skirt: [0.45, 0.4, 0.27], trousers: true, torc: true, beard: [0.62, 0.42, 0.2], helm: null, shield: 'long', weapon: 'sword', hair: [0.66, 0.46, 0.22] },
   iberian: { body: 'tunic', skirt: TEAM, hem: true, helm: 'cap', helmCol: LEATHER, crest: 'tail', crestCol: [0.3, 0.13, 0.1], shield: 'long', weapon: 'sword' },
   archer: { body: 'tunic', skirt: TEAM, helm: 'cap', helmCol: [0.62, 0.52, 0.36], shield: null, weapon: 'bow' },
@@ -240,7 +242,7 @@ function man(g: Geo, K: Look, y: number, rider: boolean) {
   else { const l = K.weapon === 'spear' ? 1.55 : 0.85, b = K.weapon === 'spear' ? -0.82 : -0.5; W([[0, b, 0, 0.016, 0.016], [0, l, 0, 0.014, 0.014]], { col: WOOD, mat: L.wood }, 5); W([[0, l - 0.03, 0, 0.016, 0.016], [0, l + 0.08, 0, 0.008, 0.034], [0, l + 0.27, 0, 0.001, 0.002]], { col: [0.7, 0.71, 0.73], mat: L.metal, gloss: 0.9 }); }
   const sq = { tag: T.armL, piv: al };
   if (K.shield === 'scutum') { g.shield([-0.17, 0.98 + y, 0.33], 0.365, 0.61, 4.6, 0.15, 0.02, { col: TEAM, mat: L.scutum, ...sq }); if (lod < 2) { g.tube(up([[-0.17, 0.46, 0.345, 0.008, 0.008], [-0.17, 0.8, 0.352, 0.016, 0.014], [-0.17, 0.98, 0.356, 0.036, 0.034], [-0.17, 1.16, 0.352, 0.016, 0.014], [-0.17, 1.5, 0.345, 0.008, 0.008]]), 6, { col: [0.6, 0.43, 0.27], mat: L.wood, ...sq }); g.tube(up([[-0.17, 0.87, 0.352, 0.03, 0.008], [-0.17, 0.92, 0.366, 0.085, 0.03], [-0.17, 0.98, 0.372, 0.1, 0.045], [-0.17, 1.04, 0.366, 0.085, 0.03], [-0.17, 1.09, 0.352, 0.03, 0.008]]), 9, { col: IRON, mat: L.metal, gloss: 0.75, ...sq }); } }
-  if (K.shield === 'aspis' || K.shield === 'parma') g.shield([-0.2, 1.02 + y, 0.29], K.shield === 'parma' ? 0.37 : 0.43, K.shield === 'parma' ? 0.37 : 0.43, 2, 0, 0.1, { col: TEAM, mat: L[K.shield], gloss: 0.25, ...sq });
+  if (K.shield === 'aspis' || K.shield === 'parma') g.shield([-0.2, 1.02 + y, 0.29], K.shield === 'parma' ? 0.37 : 0.43, K.shield === 'parma' ? 0.37 : 0.43, 2, 0, 0.1, { col: TEAM, mat: K.sun ? L.parma : L[K.shield], gloss: 0.25, ...sq });
   if (K.shield === 'long') { g.shield([-0.18, 0.98 + y, 0.31], 0.29, 0.6, 2.3, 0.02, 0.03, { col: TEAM, mat: L.long, ...sq }); if (lod < 2) g.tube(up([[-0.18, 0.86, 0.335, 0.03, 0.01], [-0.18, 0.98, 0.34, 0.07, 0.05], [-0.18, 1.1, 0.335, 0.03, 0.01]]), 7, { col: IRON, mat: L.metal, gloss: 0.7, ...sq }); }
   if (K.shield === 'caetra') g.shield([-0.21, 1.08 + y, 0.28], 0.29, 0.29, 2, 0, 0.06, { col: TEAM, mat: L.caetra, ...sq });
 }
@@ -283,7 +285,7 @@ export function miniModel(kind: string): VertexData {
   } else for (const s of [-1, 1]) g.tube([[s * 0.1, 0, 0.02, 0.05, 0.06], [s * 0.1, 0.8, 0, 0.09, 0.1]], 6, { col: K.trousers ? [0.47, 0.36, 0.24] : SKIN, mat: L.plain, tag: s < 0 ? T.legL : T.legR, piv: [s * 0.1, 0.86, 0] });
   g.tube([[0, 0.56 + y, 0, 0.21, 0.18], [0, 1 + y, 0, 0.16, 0.13]], 8, { col: K.skirt, mat: L.cloth }); g.tube([[0, 0.95 + y, 0, 0.17, 0.14], [0, 1.32 + y, 0, 0.26, 0.15], [0, 1.47 + y, 0, 0.08, 0.08]], 8, { col: K.body === 'mail' ? IRON : K.body === 'bronze' ? BRONZE : K.body === 'bare' ? SKIN : K.body === 'linen' ? LINEN : K.skirt, mat: K.body === 'mail' ? L.mail : L.plain });
   g.tube([[0, 1.46 + y, 0, 0.055, 0.06], [0, 1.66 + y, 0, 0.1, 0.115], [0, 1.85 + y, 0, 0.02, 0.02]], 8, { col: K.helm === 'cap' ? LEATHER : K.helm ? BRONZE : K.hair ?? SKIN, mat: L.plain, tag: T.head, piv });
-  const sq = { tag: T.armL, piv: [-0.225, 1.4 + y, 0] as V3 }, mat = K.shield ? L[K.shield] : 0; if (K.shield) { const big = K.shield === 'scutum' || K.shield === 'long', r = K.shield === 'caetra' ? 0.29 : 0.41; g.shield([-0.18, (big ? 0.98 : 1.03) + y, 0.31], big ? 0.32 : r, big ? 0.6 : r, K.shield === 'scutum' ? 4.2 : 2.4, big ? 0.08 : 0, 0.03, { col: TEAM, mat, ...sq }); }
+  const sq = { tag: T.armL, piv: [-0.225, 1.4 + y, 0] as V3 }, mat = K.sun ? L.parma : K.shield ? L[K.shield] : 0; if (K.shield) { const big = K.shield === 'scutum' || K.shield === 'long', r = K.shield === 'caetra' ? 0.29 : 0.41; g.shield([-0.18, (big ? 0.98 : 1.03) + y, 0.31], big ? 0.32 : r, big ? 0.6 : r, K.shield === 'scutum' ? 4.2 : 2.4, big ? 0.08 : 0, 0.03, { col: TEAM, mat, ...sq }); }
   if (K.weapon === 'spear') g.tube([[0.245, 0.04 + y, 0, 0.018, 0.018], [0.245, 2.6 + y, 0, 0.016, 0.016]], 5, { col: WOOD, mat: L.wood, tag: T.spear, piv: [0.245, 1.4 + y, 0.86 + y] });
   return g.bake(0.06).data();
 }

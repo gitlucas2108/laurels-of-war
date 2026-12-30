@@ -62,7 +62,7 @@ export class Commander {
 
     const taken = new Map<number, number>();
     for (const u of mine) if (u.order.t === 'attack') taken.set(u.order.target, (taken.get(u.order.target) ?? 0) + 1);
-    const front = line.filter(u => u.type !== 'libyans' && u.type !== 'triarii' && u.type !== 'principes');
+    const front = line.filter(u => u.type !== 'libyans' && u.type !== 'triarii' && u.type !== 'hoplites' && u.type !== 'principes');
     const reserve = line.filter(u => !front.includes(u));
     for (const u of mine) {
       if (u.def.general) { this.general(u, mine, enemies); continue; }

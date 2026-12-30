@@ -50,7 +50,7 @@ export interface Unit {
   running: boolean; rallyT: number; rallyCd: number; loose: number; shockT: number; goT: number; routT: number; fleeA: number; why: string; // why: o que mais pesa na moral agora
 }
 export interface Shot { x: number; z: number; tx: number; tz: number; t: number; dur: number; target: number; from: number; dmg: number; stone: boolean; flame?: boolean; bow?: boolean }
-export interface Setup { scale: number; seed: number; instant: boolean; player: 0 | 1; scene?: 'campo' | 'aldeia'; level?: Level }
+export interface Setup { scale: number; seed: number; instant: boolean; player: 0 | 1; scene?: 'campo' | 'aldeia'; level?: Level; mercs?: boolean }
 // Dificuldade: muda só o exército do computador. No nível 2 ele luta em plenas condições.
 export type Level = 0 | 1 | 2;
 export const LEVELS = [
@@ -94,7 +94,7 @@ export class Sim {
   constructor(public setup: Setup, armies?: { type: string; side: 0 | 1; x: number; z: number; files?: number }[]) {
     this.s = setup.seed || 1;
     this.village = setup.scene === 'aldeia';
-    const list = armies ?? (this.village ? Sim.villageArmies(setup.scale) : Sim.defaultArmies(setup.scale));
+    const list = armies ?? (this.village ? Sim.villageArmies(setup.scale) : Sim.defaultArmies(setup.scale, setup.mercs));
     const cap = list.reduce((a, u) => a + Math.round(TYPES[u.type].men * setup.scale), 0);
     this.px = new Float32Array(cap); this.pz = new Float32Array(cap); this.hd = new Float32Array(cap);
     this.hp = new Float32Array(cap); this.st = new Uint8Array(cap); this.stT = new Float32Array(cap);
@@ -116,7 +116,7 @@ export class Sim {
       { type: 'ligcamp', side: 1, x: p.x, z: p.z - 14, files: Math.round(f * 1.2) }, { type: 'ligwar', side: 1, x: p.x, z: p.z + 6, files: Math.round(f * 1.1) }, { type: 'ligchefe', side: 1, x: p.x, z: p.z + 24 },
     ];
   }
-  static defaultArmies(scale: number) {
+  static defaultArmies(scale: number, mercs = false) {
     const out: { type: string; side: 0 | 1; x: number; z: number; files?: number }[] = [];
     // A largura das unidades cresce com a raiz da escala; o espaçamento acompanha.
     const w = Math.max(38, Math.sqrt(scale * 3) * 1.25 + 9);
@@ -126,7 +126,7 @@ export class Sim {
     row(['hastati', 'hastati', 'hastati', 'hastati'], 0, -145);
     row(['principes', 'principes', 'principes', 'principes'], 0, -180);
     out.push({ type: 'archers', side: 0, x: 0, z: -122 }, { type: 'moors', side: 1, x: 0, z: 122 });
-    row(['triarii', 'triarii'], 0, -215, w * 1.5);
+    row(['triarii', mercs ? 'hoplites' : 'triarii'], 0, -215, w * 1.5);
     row(['equites', 'equites'], 0, -150, w * 5.6);
     out.push({ type: 'consul', side: 0, x: 0, z: -240 });
     row(['slingers', 'slingers'], 1, 118, w * 2.5);
@@ -172,7 +172,7 @@ export class Sim {
   mounted(d: UnitType) { return d.kind === 'cavalry' || d.kind === 'horse_archer'; }
 
   spacing(u: Unit): [number, number] {
-    const f = SPACING[u.formation], s: [number, number] = u.shields ? [Math.min(f[0], 0.92), Math.min(f[1], 1)] : f;
+    const f = SPACING[u.formation], s: [number, number] = this.closed(u) ? [Math.min(f[0], 0.92), Math.min(f[1], 1)] : f;
     return this.mounted(u.def) ? [s[0] * 1.5, s[1] * 2] : s;
   }
   // Raio do círculo de cavaleiros, em três filas que giram sem parar.
@@ -263,7 +263,7 @@ export class Sim {
       const u = this.units[id];
       if (!u || u.side !== side || u.routing || u.gone) continue;
       if (cmd.c === 'order') this.give(u, { ...cmd.order }, true);
-      else if (cmd.c === 'formation') { if (u.def.formations.includes(cmd.f)) { if (!WALL.has(cmd.f)) this.raise(u, false); u.formation = cmd.f; } }
+      else if (cmd.c === 'formation') { if (u.def.formations.includes(cmd.f)) { if (walls(u.def) && !WALL.has(cmd.f)) this.raise(u, false); u.formation = cmd.f; } }
       else if (cmd.c === 'shields') this.raise(u, cmd.on);
       else if (cmd.c === 'skirmish') u.skirmish = cmd.on;
       else if (cmd.c === 'guard') u.guard = cmd.on;
@@ -277,14 +277,16 @@ export class Sim {
       else if (cmd.c === 'relieve') this.relieve(u);
     }
   }
-  // Parede de escudos: só infantaria de escudo grande. Muito forte de frente; lenta, ataca pouco, não lança e segue frágil nos lados.
+  // Escudo: toda tropa pode lutar na defesa, sem avançar nem perseguir. A infantaria de escudo grande também cerra a fileira:
+  // fica muito forte de frente, mas lenta, não lança e segue frágil nos lados.
   raise(u: Unit, on: boolean) {
-    if (on === u.shields || (on && (!walls(u.def) || u.routing))) return;
+    if (on === u.shields || (on && u.routing)) return; u.guard = on; if (!walls(u.def)) { u.shields = on; return; }
     if (on && !WALL.has(u.formation)) u.formation = u.def.formations.includes('cerrada') ? 'cerrada' : 'linha';
     const was = this.spacing(u)[0]; u.shields = on; u.files = clamp(Math.round(u.files * was / this.spacing(u)[0]), 4, Math.max(4, u.members.length >> 1)); this.rank(u); // a frente mantém a largura
   }
-  // Parte dos golpes de frente que a parede detém: pesam o escudo, a disciplina e o cansaço.
-  private wall(u: Unit) { return u.shields && !u.routing ? clamp(0.32 + u.def.shield * 0.025 + u.def.discipline * 0.34, 0, 0.86) * (1 - tired(u.fatigue)) : 0; }
+  closed(u: Unit) { return u.shields && walls(u.def); }
+  // Parte dos golpes de frente que o escudo detém: pesam o escudo, a disciplina e o cansaço.
+  private wall(u: Unit) { return u.shields && !u.routing ? (walls(u.def) ? clamp(0.32 + u.def.shield * 0.025 + u.def.discipline * 0.34, 0, 0.86) : 0.12 + u.def.shield * 0.07) * (1 - tired(u.fatigue)) : 0; }
   // Grito de guerra: anima a tropa e abala quem está perto, sobretudo os indisciplinados.
   cry(u: Unit): boolean {
     if (!u.def.cry || u.cryCd > 0 || u.routing || !this.started) return false;
@@ -501,9 +503,9 @@ export class Sim {
     u.x = clamp(u.x, -HALF_X, HALF_X); u.z = clamp(u.z, -HALF_Z, HALF_Z);
   }
   speed(u: Unit, run: boolean) {
-    let v = run && !u.shields && u.formation !== 'lancas' && u.formation !== 'tartaruga' ? u.def.run * (1 - u.fatigue * 0.004) : u.def.walk;
+    let v = run && !this.closed(u) && u.formation !== 'lancas' && u.formation !== 'tartaruga' ? u.def.run * (1 - u.fatigue * 0.004) : u.def.walk;
     if (u.formation === 'lancas') v *= 0.7; else if (u.formation === 'tartaruga') v *= 0.55; else if (u.formation === 'cerrada') v *= 0.85;
-    if (u.shields && u.formation !== 'tartaruga') v *= 0.65;
+    if (this.closed(u)) v *= 0.65;
     const s = (height(u.cx + Math.sin(u.h) * 6, u.cz + Math.cos(u.h) * 6) - height(u.cx, u.cz)) / 6;
     v *= clamp(1 - s * 1.6, 0.45, 1.15);
     if (inMud(u.cx, u.cz)) v *= 0.6;
@@ -518,7 +520,7 @@ export class Sim {
 
   private wasMoving: boolean[] = [];
   private soldiers(u: Unit) {
-    const d = u.def, cav = this.mounted(d), o = [0, 0], spears = u.formation === 'lancas', shell = u.formation === 'tartaruga', ring = u.formation === 'circulo' && !u.moving;
+    const d = u.def, cav = this.mounted(d), o = [0, 0], spears = u.formation === 'lancas', shell = u.formation === 'tartaruga', ring = u.formation === 'circulo' && !u.moving, closed = this.closed(u);
     const reach = spears ? 3.4 : d.kind === 'spear' ? 2.5 : cav ? 2.6 : 1.7;
     const bow = this.bow(d), free = !u.routing && !spears && (u.order.t === 'hold' || u.order.t === 'attack');
     const seekU = u.guard || shell || u.shields ? 2.2 : u.order.t === 'attack' ? 8 : 5;
@@ -526,7 +528,7 @@ export class Sim {
     const seekFocus = this.breaking(u), leaving = seekFocus || (u.breakT > 0 && u.order.t === 'move'), aim = u.order.t === 'attack' ? u.focus : -1; let touch = 0;
     const mem = u.members;
     // Quanto a tropa se solta da fileira: pouco parada, mais em marcha, muito correndo ou lutando.
-    const tight = spears || shell || ring || u.shields ? 0.12 : u.formation === 'cerrada' ? 0.45 : u.formation === 'aberta' ? 1.9 : 1, to = u.engaged > 0 ? 0.8 : u.moving ? (u.running ? 1 : 0.62) : 0.28;
+    const tight = spears || shell || ring || closed ? 0.12 : u.formation === 'cerrada' ? 0.45 : u.formation === 'aberta' ? 1.9 : 1, to = u.engaged > 0 ? 0.8 : u.moving ? (u.running ? 1 : 0.62) : 0.28;
     u.loose += clamp(to - u.loose, -0.5 * DT, 1.1 * DT); const amp = u.loose * tight * (1.45 - d.discipline * 0.8) * (cav ? 1.7 : 1), drift = u.moving ? 1 : Math.max(0, (u.loose - 0.3) * 1.4);
     if (u.moving && this.time - u.goT > 0.3 && !this.wasMoving[u.id] && u.engaged <= 0 && u.breakT <= 0) u.goT = this.time; this.wasMoving[u.id] = u.moving;
     const ranks = Math.max(1, mem.length / u.files), sinH = Math.sin(u.h), cosH = Math.cos(u.h), going = this.time - u.goT, T = this.time;
@@ -623,7 +625,7 @@ export class Sim {
       this.ph[id] += v * DT * (cav ? 1.15 : 2.1) * (0.93 + this.tb[id] * 0.14);
       const throwing = (this.st[id] === S.Throw && this.stT[id] < 0.8) || (this.st[id] === S.Block && this.stT[id] < 0.4);
       if (!throwing) {
-        let ns: S = fighting ? S.Fight : v > (cav ? 5 : 3) ? S.Run : v > 0.25 ? S.Walk : spears || u.shields ? S.Brace : u.cheer > 0 && (id * 7) % 10 < 8 ? S.Cheer : S.Idle;
+        let ns: S = fighting ? S.Fight : v > (cav ? 5 : 3) ? S.Run : v > 0.25 ? S.Walk : spears || closed ? S.Brace : u.cheer > 0 && (id * 7) % 10 < 8 ? S.Cheer : S.Idle;
         if (shell && !fighting && !u.routing && i >= u.files) ns = S.Shell;
         if (ns !== this.st[id]) { this.st[id] = ns; if (ns !== S.Fight) this.stT[id] = ns === S.Cheer ? this.rnd() : 0; }
       }
@@ -646,9 +648,9 @@ export class Sim {
 
   // Defesa conforme o lado atingido: frente, flanco do escudo, flanco aberto ou costas.
   private guard(t: number, fromX: number, fromZ: number, missile: boolean): { def: number; flank: number } {
-    const v = this.units[this.un[t]], a = wrap(Math.atan2(fromX - this.px[t], fromZ - this.pz[t]) - (v.shields ? v.h : this.hd[t])); // na parede, o vizinho cobre quem se vira
+    const v = this.units[this.un[t]], wall = this.closed(v), a = wrap(Math.atan2(fromX - this.px[t], fromZ - this.pz[t]) - (wall ? v.h : this.hd[t])); // na parede, o vizinho cobre quem se vira
     let def = v.def.armour, flank = 0;
-    if (Math.abs(a) < (v.shields ? 1.2 : 0.95)) { def += v.def.shield + (missile ? 0 : v.def.skill); if (v.formation === 'lancas') def += 7; else if (v.formation === 'cerrada') def += 3; else if (v.formation === 'tartaruga') def += 2; }
+    if (Math.abs(a) < (wall ? 1.2 : 0.95)) { def += v.def.shield + (missile ? 0 : v.def.skill); if (v.formation === 'lancas') def += 7; else if (v.formation === 'cerrada') def += 3; else if (v.formation === 'tartaruga') def += 2; }
     else if (Math.abs(a) < 2.2) { flank = 1; def += (a < 0 ? v.def.shield * 0.7 : 0) + (missile ? 0 : v.def.skill * 0.45); }
     else flank = 2;
     if (missile && v.formation === 'tartaruga') def += flank === 2 ? 14 : 22;
@@ -680,7 +682,7 @@ export class Sim {
     const pow = u.def.charge * (speed / 9) * (u.formation === 'cunha' ? 1.2 : 1) * (0.5 + u.cohesion * 0.5);
     if (this.rnd() < clamp(0.25 + (pow + 8 - g.def * 0.7) * 0.03, 0.1, 0.92) * (g.flank ? 1 : 1 - this.wall(v) * 0.7)) this.hurt(j, TOUGH.impact * (55 + pow * 2.2) * (1 + g.flank * 0.4), u, this.px[id], this.pz[id]);
     if (g.flank) v.flankHits += g.flank * 0.8 * this.calm(v);
-    if (!this.mounted(v.def)) { const h = this.hd[id]; this.kx[j] += Math.sin(h) * speed * 0.5; this.kz[j] += Math.cos(h) * speed * 0.5; if (this.st[j] !== S.Dead && this.rnd() < clamp(0.15 + pow * 0.022 - (v.shields && !g.flank ? 0.3 : v.formation === 'cerrada' ? 0.15 : 0), 0.08, 0.6)) { this.st[j] = S.Down; this.stT[j] = 0; } }
+    if (!this.mounted(v.def)) { const h = this.hd[id]; this.kx[j] += Math.sin(h) * speed * 0.5; this.kz[j] += Math.cos(h) * speed * 0.5; if (this.st[j] !== S.Dead && this.rnd() < clamp(0.15 + pow * 0.022 - (this.closed(v) && !g.flank ? 0.3 : v.formation === 'cerrada' ? 0.15 : 0), 0.08, 0.6)) { this.st[j] = S.Down; this.stT[j] = 0; } }
     this.sp[id] *= 0.72;
   }
   private hurt(t: number, dmg: number, by: Unit, _x: number, _z: number) {
@@ -713,7 +715,7 @@ export class Sim {
   private missiles() {
     for (const u of this.units) {
       const d = u.def; if (u.looseT >= this.time) this.loosing(u);
-      const bow = this.bow(d); if (!d.range || !u.fire || u.shields || u.formation === 'tartaruga' || u.ammo <= 0 || u.gone || u.routing || (u.engaged && !bow) || (this.tick + u.id * 7) % 10) continue;
+      const bow = this.bow(d); if (!d.range || !u.fire || this.closed(u) || u.formation === 'tartaruga' || u.ammo <= 0 || u.gone || u.routing || (u.engaged && !bow) || (this.tick + u.id * 7) % 10) continue;
       if (u.moving && !(bow && u.armed <= 0.1 && u.order.t === 'attack') && (d.kind !== 'horse_archer' || u.order.t === 'move')) continue;
       let best: Unit | null = null, bd = d.range + this.depth(u) / 2 + 6;
       const want = u.order.t === 'attack' ? u.order.target : -1;
