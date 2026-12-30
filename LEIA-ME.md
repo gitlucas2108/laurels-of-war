@@ -2,7 +2,10 @@
 
 Jogo original de estratégia, ambientado na Antiguidade, com código e arte próprios. O motor gráfico é o [Babylon.js](https://www.babylonjs.com/), de código aberto, com [licença Apache 2.0](public/licencas/babylonjs.txt).
 
-- **Jogar:** dois cliques em `JOGAR.cmd`.
+[![Esteira](https://github.com/gitlucas2108/laurels-of-war/actions/workflows/esteira.yml/badge.svg?branch=main)](https://github.com/gitlucas2108/laurels-of-war/actions/workflows/esteira.yml)
+
+- **Jogar no navegador:** https://gitlucas2108.github.io/laurels-of-war/
+- **Jogar no Windows, a partir da pasta:** dois cliques em `JOGAR.cmd`.
 - **Desenvolver:** `npm run dev -- --port 5178 --host 127.0.0.1`
 - **Testar as regras:** `npm test`
 - **Medir o desempenho:** com o servidor de desenvolvimento na porta 5178, `npm run medir`
