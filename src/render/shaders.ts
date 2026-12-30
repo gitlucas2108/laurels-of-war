@@ -181,7 +181,7 @@ void main(){
   vec2 q = vP.xz; float d = distance(cam,vP), far = step(0.5,vC.b); float soft = 0.21*(1.0+d*0.022); gx = dFdx(q)*soft; gy = dFdy(q)*soft;
   vec3 n = normalize(vN); float big = lum(texture(soil, vec3(mat2(0.8,0.6,-0.6,0.8)*q*0.031,2.0)).rgb)*2.3;
   // Mapa do terreno: R seco, G terra e estrada, B bosque, A lama.
-  vec4 sp = far > 0.5 ? vec4(smoothstep(0.30,0.52,lum(texture(soil,vec3(q*0.0023+0.3,4.0)).rgb)*0.7+big*0.12),0.0,0.0,0.0) : texture(splat, q/vec2(1400.0,1200.0)+0.5);
+  vec4 sp = far > 0.5 ? vec4(vC.g,0.0,0.0,0.0) : texture(splat, q/vec2(1400.0,1200.0)+0.5);
   sp.r = mix(sp.r, 0.55, far > 0.5 ? 1.0-smoothstep(0.0,220.0,max(abs(q.x)-640.0,abs(q.y)-540.0)) : smoothstep(-120.0,0.0,max(abs(q.x)-660.0,abs(q.y)-560.0)));
   vec3 c = vec3(0.0); float fine = 0.5;
   { vec3 G = sp.r < 0.97 ? soilAt(q,0.0) : vec3(0.3), D = sp.r > 0.03 ? soilAt(q+13.0,1.0) : vec3(0.3); fine = clamp(lum(mix(G,D,sp.r))*1.5,0.0,1.0);
@@ -196,7 +196,7 @@ void main(){
   if(farm > 0.01){ vec2 r = mat2(0.94,0.34,-0.34,0.94)*q/vec2(96.0,62.0), e = abs(fract(r)-0.5)*2.0; float k = h2(floor(r)+17.0), fw = clamp(fwidth(r.x)+fwidth(r.y),0.004,0.2)*1.5; farm *= step(k,0.62)*(1.0-smoothstep(900.0,1500.0,length(q)));
     vec3 crop = k < 0.2 ? vec3(0.27,0.195,0.085) : k < 0.42 ? vec3(0.085,0.115,0.035) : vec3(0.125,0.088,0.048); crop *= 0.85+0.25*sin(r.x*230.0)*(1.0-smoothstep(60.0,260.0,d)); c = mix(c, mix(vec3(0.035,0.05,0.018), crop, 1.0-smoothstep(0.95-fw,0.95+fw,max(e.x,e.y))), farm*0.85); }
   // Mata nas serras e pedra exposta nas encostas distantes.
-  if(far > 0.5){ float hi = smoothstep(18.0,80.0,vP.y), t1 = lum(texture(soil,vec3(q*0.0017,4.0)).rgb), t2 = lum(texture(soil,vec3(q.yx*0.0071,2.0)).rgb), m = clamp(0.48+(t1-0.46)*1.5+(t2-0.38)*0.9,0.0,1.0); c = mix(c, vec3(0.030,0.047,0.020)*(0.7+0.9*t2), smoothstep(0.42,0.56,m+hi*0.06)*hi*0.85); c = mix(c, vec3(0.20,0.18,0.15)*(0.6+1.0*t2), smoothstep(0.86,0.70,n.y+(m-0.5)*0.2)*hi*0.8); }
+  if(far > 0.5){ float hi = smoothstep(18.0,80.0,vP.y), t2 = clamp(lum(texture(soil,vec3(q.yx*0.013,0.0)).rgb)*1.5,0.0,1.0), m = vC.r+(t2-0.45)*0.25; c = mix(c, vec3(0.030,0.047,0.020)*(0.7+0.9*t2), smoothstep(0.42,0.56,m+hi*0.06)*hi*0.85); c = mix(c, vec3(0.20,0.18,0.15)*(0.6+1.0*t2), smoothstep(0.86,0.70,n.y+(m-0.5)*0.2)*hi*0.8); }
   // Manchas largas de tom, para o campo não parecer liso; vêm prontas em cada vértice.
   c *= mix(vec3(0.80,0.84,0.86), vec3(1.16,1.08,0.96), vC.a);
   c *= 0.6+0.4*big;
