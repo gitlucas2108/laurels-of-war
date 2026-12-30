@@ -38,8 +38,8 @@ describe('regras de batalha', () => {
     expect(s.units[1].engaged).toBeGreaterThan(0);
   });
   it('tartaruga protege contra projéteis', () => {
-    const loss = (f: 'tartaruga' | 'linha') => { const s = new Sim(setup(), [{ type: 'hastati', side: 0, x: 0, z: -230 }, { type: 'slingers', side: 1, x: 0, z: -160 }]); s.started = true; s.units[0].formation = f; for (let i = 0; i < 1200; i++) s.step(); return s.units[0].initial - s.units[0].members.length; };
-    const shell = loss('tartaruga'), line = loss('linha'); console.log('baixas por projéteis, tartaruga e linha:', shell, line); expect(shell).toBeLessThan(line * 0.5);
+    const loss = (f: 'tartaruga' | 'linha') => { const s = new Sim(setup(), [{ type: 'hastati', side: 0, x: 0, z: -230 }, { type: 'slingers', side: 1, x: 0, z: -160 }]); s.started = true; s.units[0].formation = f; for (let i = 0; i < 1200; i++) s.step(); const u = s.units[0]; return u.initial * 100 - u.members.reduce((q, m) => q + s.hp[m], 0); }; // dano somado: mortes são raras demais para comparar
+    const shell = loss('tartaruga'), line = loss('linha'); console.log('dano por projéteis, tartaruga e linha:', shell, line); expect(shell).toBeLessThan(line * 0.5);
   });
   it('flecha incendiária acerta menos, mata mais por acerto e abala mais a moral', () => {
     const run = (flame: boolean) => { let dead = 0, moral = 0; for (const seed of [1, 2, 3, 4, 5, 6]) { const s = new Sim(setup(seed), [{ type: 'archers', side: 0, x: 0, z: -230 }, { type: 'hastati', side: 1, x: 0, z: -150 }]); s.started = true; s.units[0].flame = flame; for (let i = 0; i < 700; i++) s.step(); dead += s.units[1].initial - s.units[1].members.length; moral += s.units[1].morale / 6; } return { dead, moral }; };
@@ -80,5 +80,17 @@ describe('regras de batalha', () => {
   });
   it('carga de cavalaria derruba soldados, que se levantam', () => {
     let most = 0; const s = duel('equites', 'velites', q => { q.units[1].skirmish = false; q.give(q.units[0], atk(1)); }, 0); for (let i = 0; i < 400; i++) { s.step(); most = Math.max(most, s.units[1].members.filter(m => s.st[m] === 9).length); } console.log('derrubados ao mesmo tempo:', most); expect(most).toBeGreaterThan(2);
+  });
+});
+
+describe('líder da tropa', () => {
+  it('fica à frente, no centro da primeira fila, e volta para lá na meia-volta', () => {
+    const s = new Sim(setup(), [{ type: 'hastati', side: 0, x: 0, z: -215 }, { type: 'libyans', side: 1, x: 0, z: 250 }]), u = s.units[0]; s.started = true;
+    const ahead = () => u.members.filter(m => m !== u.lead).every(m => (s.px[u.lead] - s.px[m]) * Math.sin(u.h) + (s.pz[u.lead] - s.pz[m]) * Math.cos(u.h) > 0);
+    expect(ahead()).toBe(true); s.give(u, { t: 'move', x: 0, z: -260, h: Math.PI, run: false }); for (let i = 0; i < 20 * 45; i++) s.step(); expect(ahead()).toBe(true);
+  });
+  it('o general só cai depois da escolta', () => {
+    const s = new Sim(setup(), [{ type: 'consul', side: 0, x: 0, z: -215 }, { type: 'libyans', side: 1, x: 0, z: -190 }, { type: 'libyans', side: 1, x: 40, z: -190 }]), u = s.units[0]; s.started = true; let alone = false;
+    for (let i = 0; i < 20 * 400 && u.members.length; i++) { s.step(); if (u.members.length && s.st[u.lead] === 4) alone = true; } expect(alone).toBe(false);
   });
 });
