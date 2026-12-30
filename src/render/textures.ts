@@ -5,18 +5,19 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { Constants } from '@babylonjs/core/Engines/constants';
 
 type Ctx = CanvasRenderingContext2D;
+let LW = 256; // lado do desenho, em unidades de traço; a imagem final pode ter mais pontos
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const between = (a: number, b: number) => a + rnd() * (b - a);
 function canvas(n: number): Ctx { const c = document.createElement('canvas'); c.width = c.height = n; return c.getContext('2d', { willReadFrequently: true })!; }
 const grey = (v: number, a = 1) => `rgba(${v},${v},${v},${a})`;
-const fill = (g: Ctx, col: string) => { g.fillStyle = col; g.fillRect(0, 0, g.canvas.width, g.canvas.height); };
+const fill = (g: Ctx, col: string) => { g.fillStyle = col; g.fillRect(0, 0, LW, LW); };
 // Repete o traço nas bordas para a textura emendar sem costura.
 function wrap(g: Ctx, x: number, y: number, r: number, draw: () => void) {
-  const n = g.canvas.width; for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) if (x + ox > -r && x + ox < n + r && y + oy > -r && y + oy < n + r) { g.save(); g.translate(x + ox, y + oy); draw(); g.restore(); }
+  const n = LW; for (const ox of [-n, 0, n]) for (const oy of [-n, 0, n]) if (x + ox > -r && x + ox < n + r && y + oy > -r && y + oy < n + r) { g.save(); g.translate(x + ox, y + oy); draw(); g.restore(); }
 }
-function speckle(g: Ctx, count: number, lo: number, hi: number, alpha: number, size = 2) { for (let i = 0; i < count; i++) { g.fillStyle = grey(between(lo, hi) | 0, alpha); const s = between(0.6, size); g.fillRect(rnd() * g.canvas.width, rnd() * g.canvas.width, s, s); } }
+function speckle(g: Ctx, count: number, lo: number, hi: number, alpha: number, size = 2) { for (let i = 0; i < count; i++) { g.fillStyle = grey(between(lo, hi) | 0, alpha); const s = between(0.6, size); g.fillRect(rnd() * LW, rnd() * LW, s, s); } }
 function blotch(g: Ctx, count: number, col: (k: number) => string, r0: number, r1: number) {
-  for (let i = 0; i < count; i++) { const x = rnd() * g.canvas.width, y = rnd() * g.canvas.width, r = between(r0, r1), c = col(rnd()); wrap(g, x, y, r, () => { const q = g.createRadialGradient(0, 0, 0, 0, 0, r); q.addColorStop(0, c); q.addColorStop(1, c.replace(/[\d.]+\)$/, '0)')); g.fillStyle = q; g.fillRect(-r, -r, 2 * r, 2 * r); }); }
+  for (let i = 0; i < count; i++) { const x = rnd() * LW, y = rnd() * LW, r = between(r0, r1), c = col(rnd()); wrap(g, x, y, r, () => { const q = g.createRadialGradient(0, 0, 0, 0, 0, r); q.addColorStop(0, c); q.addColorStop(1, c.replace(/[\d.]+\)$/, '0)')); g.fillStyle = q; g.fillRect(-r, -r, 2 * r, 2 * r); }); }
 }
 
 // Camadas do equipamento. A máscara diz quanto a cor da peça tinge a textura.
@@ -71,8 +72,8 @@ function emblemSpiral(g: Ctx) {
 const roundShade = (g: Ctx, strength: number) => { const q = g.createRadialGradient(110, 96, 20, 128, 128, 150); q.addColorStop(0, grey(255, 0.16 * strength)); q.addColorStop(0.6, grey(128, 0)); q.addColorStop(1, grey(0, 0.5 * strength)); fill(g, q as unknown as string); };
 const wear = (g: Ctx) => { for (let i = 0; i < 90; i++) { g.strokeStyle = grey(rnd() < 0.5 ? 40 : 235, between(0.08, 0.3)); g.lineWidth = between(0.5, 1.8); const x = rnd() * S, y = rnd() * S; g.beginPath(); g.moveTo(x, y); g.lineTo(x + between(-22, 22), y + between(-14, 14)); g.stroke(); } };
 const cloth = (g: Ctx) => {
-  fill(g, grey(196)); for (let x = 0; x < S; x += 2) { g.fillStyle = grey(150, 0.16); g.fillRect(x, 0, 1, S); g.fillRect(0, x, S, 1); }
-  for (let i = 0; i < 8; i++) { const x = i * 32 + between(3, 12), q = g.createLinearGradient(x, 0, x + 22, 0); q.addColorStop(0, grey(20, 0)); q.addColorStop(0.45, grey(20, 0.52)); q.addColorStop(0.62, grey(255, 0.3)); q.addColorStop(1, grey(255, 0)); g.fillStyle = q; g.fillRect(x, 0, 22, S); }
+  fill(g, grey(196)); for (let x = 0; x < S; x += 2) { g.fillStyle = grey(150, 0.07); g.fillRect(x, 0, 1, S); g.fillRect(0, x, S, 1); }
+  for (let i = 0; i < 8; i++) { const x = i * 32 + between(3, 12), q = g.createLinearGradient(x, 0, x + 22, 0); q.addColorStop(0, grey(20, 0)); q.addColorStop(0.45, grey(20, 0.3)); q.addColorStop(0.62, grey(255, 0.16)); q.addColorStop(1, grey(255, 0)); g.fillStyle = q; g.fillRect(x, 0, 22, S); }
 };
 
 const PAINT: Paint[] = [
@@ -91,9 +92,9 @@ const PAINT: Paint[] = [
   [g => { // rosto; o centro da imagem é a frente
     fill(g, 'rgb(190,136,102)'); blotch(g, 40, k => (k < 0.5 ? 'rgba(150,92,66,0.2)' : 'rgba(222,170,134,0.2)'), 12, 36);
     g.fillStyle = 'rgba(70,40,26,0.5)'; g.beginPath(); g.moveTo(74, 250); g.quadraticCurveTo(84, 168, 112, 176); g.lineTo(144, 176); g.quadraticCurveTo(172, 168, 182, 250); g.fill();
-    g.fillStyle = 'rgba(96,52,36,0.55)'; g.fillRect(94, 104, 28, 16); g.fillRect(134, 104, 28, 16);
+    for (const s of [-1, 1]) { const x = 128 + s * 20, q = g.createRadialGradient(x, 110, 2, x, 112, 21); q.addColorStop(0, 'rgba(84,44,30,0.62)'); q.addColorStop(1, 'rgba(84,44,30,0)'); g.fillStyle = q; g.fillRect(x - 24, 90, 48, 44); const c = g.createRadialGradient(128 + s * 34, 150, 2, 128 + s * 34, 150, 20); c.addColorStop(0, 'rgba(196,104,78,0.35)'); c.addColorStop(1, 'rgba(196,104,78,0)'); g.fillStyle = c; g.fillRect(128 + s * 34 - 20, 130, 40, 40); }
     for (const s of [-1, 1]) { const x = 128 + s * 20; g.fillStyle = '#e9ddcf'; g.beginPath(); g.ellipse(x, 116, 9, 4.6, 0, 0, 7); g.fill(); g.fillStyle = '#2c1c12'; g.beginPath(); g.arc(x, 116, 4, 0, 7); g.fill(); g.strokeStyle = '#3a2416'; g.lineWidth = 6; g.beginPath(); g.moveTo(x - 12, 102 + (s > 0 ? 3 : 0)); g.lineTo(x + 12, 102 + (s < 0 ? 3 : 0)); g.stroke(); }
-    g.fillStyle = 'rgba(112,64,46,0.6)'; g.fillRect(118, 118, 5, 36); g.fillRect(120, 152, 17, 5); g.fillStyle = 'rgb(140,72,58)'; g.fillRect(114, 178, 28, 6); g.fillStyle = 'rgba(40,24,16,0.45)'; g.fillRect(0, 0, 52, S); g.fillRect(204, 0, 52, S);
+    { const q = g.createLinearGradient(114, 0, 142, 0); q.addColorStop(0, 'rgba(100,54,38,0)'); q.addColorStop(0.22, 'rgba(100,54,38,0.55)'); q.addColorStop(0.5, 'rgba(236,184,148,0.55)'); q.addColorStop(0.78, 'rgba(100,54,38,0.45)'); q.addColorStop(1, 'rgba(100,54,38,0)'); g.fillStyle = q; g.fillRect(114, 112, 28, 42); g.fillStyle = 'rgba(70,34,24,0.7)'; g.beginPath(); g.ellipse(121, 156, 4, 2.4, 0, 0, 7); g.ellipse(135, 156, 4, 2.4, 0, 0, 7); g.fill(); g.fillStyle = 'rgb(150,78,64)'; g.beginPath(); g.ellipse(128, 180, 16, 5, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(60,24,18,0.8)'; g.fillRect(113, 179, 30, 2); g.fillStyle = 'rgba(80,42,28,0.35)'; g.beginPath(); g.ellipse(128, 194, 13, 4, 0, 0, 7); g.fill(); } g.fillStyle = 'rgba(40,24,16,0.45)'; g.fillRect(0, 0, 52, S); g.fillRect(204, 0, 52, S);
   }, g => fill(g, grey(0))],
   [g => { fill(g, grey(208)); blotch(g, 26, k => (k < 0.5 ? 'rgba(110,110,110,0.28)' : 'rgba(255,255,255,0.28)'), 16, 44); speckle(g, 1500, 90, 200, 0.12); }],
   [g => { // metal batido, com riscos e bordas escuras
@@ -105,7 +106,7 @@ const PAINT: Paint[] = [
     g => { fill(g, '#000'); g.fillStyle = '#fff'; emblemMoon(g); }],
   [g => { fill(g, grey(200)); g.strokeStyle = 'rgb(214,196,150)'; emblemSpiral(g); g.fillStyle = 'rgb(120,92,58)'; g.fillRect(121, 0, 14, S); wear(g); roundShade(g, 0.9); }, g => { fill(g, '#fff'); g.strokeStyle = '#000'; emblemSpiral(g); g.fillStyle = '#000'; g.fillRect(121, 0, 14, S); }],
   [g => { fill(g, 'rgb(150,112,74)'); for (const r of [104, 74, 44]) { g.strokeStyle = r === 74 ? grey(205) : 'rgb(92,62,38)'; g.lineWidth = r === 74 ? 20 : 7; g.beginPath(); g.arc(128, 128, r, 0, 7); g.stroke(); } wear(g); roundShade(g, 1); }, g => { fill(g, '#000'); g.strokeStyle = '#fff'; g.lineWidth = 20; g.beginPath(); g.arc(128, 128, 74, 0, 7); g.stroke(); }],
-  [g => { fill(g, grey(196)); blotch(g, 46, k => (k < 0.55 ? 'rgba(70,70,70,0.24)' : 'rgba(255,255,255,0.22)'), 18, 60); for (let i = 0; i < 1500; i++) { g.strokeStyle = grey(rnd() < 0.5 ? 90 : 240, 0.12); const x = rnd() * S, y = rnd() * S; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 3, y + 7); g.stroke(); } }],
+  [g => { fill(g, grey(196)); blotch(g, 46, k => (k < 0.55 ? 'rgba(90,90,90,0.1)' : 'rgba(255,255,255,0.12)'), 30, 90); for (let i = 0; i < 1500; i++) { g.strokeStyle = grey(rnd() < 0.5 ? 90 : 240, 0.12); const x = rnd() * S, y = rnd() * S; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 3, y + 7); g.stroke(); } }],
   [g => { fill(g, grey(110)); for (let i = 0; i < 420; i++) { g.strokeStyle = grey(between(30, 250) | 0, 0.4); g.lineWidth = between(1, 3); const x = rnd() * S, y = rnd() * S; wrap(g, x, y, 60, () => { g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(between(-6, 6), 24, between(-9, 9), 52); g.stroke(); }); } }],
   [g => { fill(g, grey(90)); for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) { const q = g.createLinearGradient(i * 32, 0, i * 32 + 32, 0), v = between(150, 235); q.addColorStop(0, grey(60)); q.addColorStop(0.5, grey(v | 0)); q.addColorStop(1, grey(70)); g.fillStyle = q; g.fillRect(i * 32 + 1, j * 32, 30, 29); } }],
   [g => { fill(g, grey(200)); g.fillStyle = 'rgb(206,162,74)'; rays(g); g.strokeStyle = 'rgb(170,128,60)'; g.lineWidth = 15; g.beginPath(); g.arc(128, 128, 119, 0, 7); g.stroke(); wear(g); roundShade(g, 1); }, g => { fill(g, '#fff'); g.fillStyle = '#000'; rays(g); g.strokeStyle = '#000'; g.lineWidth = 15; g.beginPath(); g.arc(128, 128, 119, 0, 7); g.stroke(); }],
@@ -119,18 +120,19 @@ const PAINT: Paint[] = [
 ];
 function rays(g: Ctx) { for (let k = 0; k < 8; k++) { g.save(); g.translate(128, 128); g.rotate((k * Math.PI) / 4); g.beginPath(); g.moveTo(-8, -30); g.lineTo(0, -98); g.lineTo(8, -30); g.fill(); g.restore(); } g.beginPath(); g.arc(128, 128, 26, 0, 7); g.fill(); }
 
-function stack(scene: Scene, n: number, layers: Paint[], aniso: number) {
+function stack(scene: Scene, n: number, layers: Paint[], aniso: number, scale = 1) {
+  LW = n; n *= scale;
   const data = new Uint8Array(n * n * 4 * layers.length);
   layers.forEach(([color, mask], k) => {
-    const g = canvas(n); color(g); const c = g.getImageData(0, 0, n, n).data; let m: Uint8ClampedArray | null = null;
-    if (mask) { const h = canvas(n); mask(h); m = h.getImageData(0, 0, n, n).data; }
+    const g = canvas(n); g.scale(scale, scale); color(g); const c = g.getImageData(0, 0, n, n).data; let m: Uint8ClampedArray | null = null;
+    if (mask) { const h = canvas(n); h.scale(scale, scale); mask(h); m = h.getImageData(0, 0, n, n).data; }
     // A linha 0 do canvas é o topo; na textura, v = 0 fica embaixo.
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const s = ((n - 1 - y) * n + x) * 4, d = (k * n * n + y * n + x) * 4; data[d] = c[s]; data[d + 1] = c[s + 1]; data[d + 2] = c[s + 2]; data[d + 3] = m ? m[s] : 255; }
   });
   const t = new RawTexture2DArray(data, n, n, layers.length, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
   t.wrapU = t.wrapV = t.wrapR = Texture.WRAP_ADDRESSMODE; t.anisotropicFilteringLevel = aniso; return t;
 }
-export const gearTexture = (scene: Scene) => stack(scene, S, PAINT, 4);
+export const gearTexture = (scene: Scene) => stack(scene, S, PAINT, 4, 2);
 
 // ---------- Solo ----------
 const N = 512;
@@ -164,13 +166,13 @@ function tuft(count: number, base: [number, number, number], tip: [number, numbe
   return leaves((g, white) => {
     seed = count * 17 + 3; if (!white) fill(g, `rgb(${base.join()})`);
     for (let i = 0; i < count; i++) {
-      const x = between(36, 220), h = between(110, 246), b = (x - 128) * between(0.1, 0.55) + between(-22, 22), v = between(0.75, 1.25), q = g.createLinearGradient(0, S, 0, S - h);
+      const x = between(12, 244), h = between(70, 246), b = Math.max(6 - x, Math.min(250 - x, (x - 128) * between(0, 0.3) + between(-30, 30))), v = between(0.75, 1.25), q = g.createLinearGradient(0, S, 0, S - h);
       q.addColorStop(0, `rgb(${base.map(c => (c * v) | 0).join()})`); q.addColorStop(1, `rgb(${tip.map(c => Math.min(255, c * v) | 0).join()})`);
-      g.fillStyle = white ? '#fff' : q; g.beginPath(); g.moveTo(x - w, S); g.quadraticCurveTo(x - w * 0.4 + b * 0.3, S - h * 0.6, x + b, S - h); g.quadraticCurveTo(x + w * 0.9 + b * 0.3, S - h * 0.6, x + w, S); g.fill();
+      const z = S - 12 - rnd() * 34 * Math.abs(x - 128) / 128 - rnd() * 10; g.fillStyle = white ? '#fff' : q; g.beginPath(); g.moveTo(x - w * 0.4, z); g.quadraticCurveTo(x - w + b * 0.3, S - h * 0.6, x + b, S - h); g.quadraticCurveTo(x + w + b * 0.3, S - h * 0.6, x + w * 0.4, z); g.fill();
     }
   });
 }
 export const leafTexture = (scene: Scene) => stack(scene, S, [
-  sprig(330, 26, 3, [86, 100, 54], 98), sprig(300, 17, 6, [56, 78, 42], 104), sprig(210, 19, 6, [126, 136, 98], 100), sprig(230, 17, 10, [92, 98, 50], 98),
-  tuft(30, [84, 84, 40], [160, 146, 86], 5), tuft(16, [96, 92, 46], [196, 172, 104], 4),
+  sprig(330, 26, 3, [70, 86, 44], 98), sprig(300, 17, 6, [56, 78, 42], 104), sprig(210, 19, 6, [104, 114, 82], 100), sprig(260, 15, 8, [76, 84, 42], 98),
+  tuft(64, [120, 120, 120], [190, 190, 190], 3), tuft(24, [110, 110, 110], [215, 215, 215], 3),
 ], 2);

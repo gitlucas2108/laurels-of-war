@@ -1,6 +1,8 @@
 import { Engine } from '@babylonjs/core/Engines/engine';
 import { Scene } from '@babylonjs/core/scene';
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import { Camera } from '@babylonjs/core/Cameras/camera';
+import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture';
 import { Vector3, Vector4, Matrix } from '@babylonjs/core/Maths/math.vector';
 import { Color4 } from '@babylonjs/core/Maths/math.color';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
@@ -27,15 +29,15 @@ ST.leafVertexShader = SH.leafVS; ST.leafFragmentShader = SH.leafFS;
 ST.groundVertexShader = SH.groundVS; ST.groundFragmentShader = SH.groundFS;
 ST.skydomeVertexShader = SH.skyVS; ST.skydomeFragmentShader = SH.skyFS;
 ST.markVertexShader = SH.markVS; ST.markFragmentShader = SH.markFS;
-ST.dustVertexShader = SH.dustVS; ST.dustFragmentShader = SH.dustFS;
+ST.depthFragmentShader = SH.depthFS; ST.dustVertexShader = SH.dustVS; ST.dustFragmentShader = SH.dustFS;
 
-export const TEAM: [number, number, number][] = [[0.8, 0.13, 0.08], [0.4, 0.21, 0.4]];
+export const TEAM: [number, number, number][] = [[0.7, 0.115, 0.08], [0.4, 0.21, 0.4]];
 const SUN = new Vector3(0.6, -0.56, 0.4).normalize();
-const FOG = new Vector3(0.5, 0.57, 0.66);
-const GRASS_R = 62;
+const FOG = new Vector3(0.40, 0.49, 0.62);
+const GRASS_R = 56, SUN_R = 42;
 export const roadAt = (x: number) => -46 + 46 * Math.sin(x * 0.007) + 14 * Math.sin(x * 0.021);
 // Quanto o pasto está seco, de 0 a 1.
-const dryAt = (x: number, z: number) => { const v = noise(x / 55 + 3, z / 55 + 3) * 0.55 + noise(x / 20, z / 20) * 0.35 + noise(x / 5, z / 5) * 0.12, k = Math.max(0, Math.min(1, (v - 0.33) / 0.41)); return k * k * (3 - 2 * k); };
+const dryAt = (x: number, z: number) => { const v = noise(x / 55 + 3, z / 55 + 3) * 0.55 + noise(x / 20, z / 20) * 0.35 + noise(x / 5, z / 5) * 0.12, k = Math.max(0, Math.min(1, (v - 0.4) / 0.4)); return k * k * (3 - 2 * k); };
 // Distância até a borda da zona mais próxima, positiva do lado de dentro.
 const within = (zs: { x: number; z: number; r: number }[], x: number, z: number) => zs.reduce((m, f) => Math.max(m, f.r - Math.hypot(x - f.x, z - f.z)), -1e3);
 const hash = (a: number, b: number, c: number) => { let n = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, 974634777); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
@@ -56,13 +58,14 @@ export class View {
   engine: Engine; scene: Scene; cam: FreeCamera;
   target = new Vector3(0, 0, -170); yaw = 0; pitch = 0.5; dist = 120;
   private mats: ShaderMaterial[] = []; private time = 0;
-  private near = new Map<string, Batch>(); private far = new Map<string, Batch>(); private shade = new Map<string, Batch>(); private tiny = new Map<string, Batch>();
+  private near = new Map<string, Batch>(); private far = new Map<string, Batch>(); private shade = new Map<string, Batch>(); private shadeNear = new Map<string, Batch>(); private tiny = new Map<string, Batch>();
   private dots = new Map<string, Batch>(); private grass: Batch[] = []; private leafMats: ShaderMaterial[] = []; private grassAt = { x: 1e9, z: 1e9 }; private row = new Float32Array(16); light = false;
   private flags: Batch; private foeFlags: Batch[]; private flagShade: Batch; private darts: Batch; private arrows: Batch; private burns: { x: number; z: number; t: number }[] = []; private stones: Batch; private dust: Batch; private dustMat!: ShaderMaterial;
   private prev: Snapshot | null = null; private cur: Snapshot | null = null; private at = 0; private span = 50;
   private owner: Uint16Array = new Uint16Array(0); private seed: Float32Array = new Float32Array(0);
   private shots: { x: number; z: number; tx: number; tz: number; dur: number; t: number; stone: boolean; flame?: boolean; bow?: boolean }[] = [];
   private puffs: { x: number; y: number; z: number; t: number; life: number; s: number }[] = [];
+  private sunCam!: FreeCamera; private sunMap!: RenderTargetTexture; private lamps: ShaderMaterial[] = [];
   private marks: Batch; private soilMat!: ShaderMaterial; private hamlet: Batch[] = []; private village = false;
   // Tropa sob o cursor e a cor da sua marca no chão.
   over = -1; overTint: [number, number, number, number] = [1, 1, 1, 0.3];
@@ -79,7 +82,7 @@ export class View {
     for (const k of new Set([...Object.values(TYPES).map(t => t.model), 'centurion'])) {
       this.near.set(k, new Batch(this.mesh(M.soldierModel(k, 0), man), 1400));
       const tiny = M.soldierModel(k, 2), mini = M.miniModel(k); this.dots.set(k, new Batch(this.mesh(mini, man), 5000)); this.tiny.set(k, new Batch(this.mesh(tiny, man), 5000));
-      this.far.set(k, new Batch(this.mesh(M.soldierModel(k, 1), man), 2500)); this.shade.set(k, new Batch(this.mesh(mini, sh, 1), 5000));
+      this.far.set(k, new Batch(this.mesh(M.soldierModel(k, 1), man), 2500)); this.shade.set(k, new Batch(this.mesh(mini, sh, 1), 5000)); this.shadeNear.set(k, new Batch(this.mesh(tiny, sh, 1), 2000));
     }
     this.flags = new Batch(this.mesh(M.standardModel(), man), 64); // louros só para Roma; palmeira para Cartago e espirais para os lígures
     this.foeFlags = [M.L.aspis, M.L.long].map(k => new Batch(this.mesh(M.standardModel(k), man), 64)); this.flagShade = new Batch(this.mesh(M.standardModel(), sh, 1), 64);
@@ -91,12 +94,31 @@ export class View {
     this.dust = new Batch(this.mesh(q, this.dustMat, 2), 1600);
     const mk = new ShaderMaterial('mark', this.scene, 'mark', { attributes: ['position'], uniforms: ['viewProjection', 'sun', 'cam', 'fogCol', 'time'], needAlphaBlending: true });
     mk.backFaceCulling = false; mk.disableDepthWrite = true; mk.zOffset = -2; this.common(mk); this.marks = new Batch(this.mesh(q, mk, 1), 4500);
+    this.scene.activeCamera = this.cam; this.sunSetup();
     window.addEventListener('resize', () => this.engine.resize());
   }
 
+  // Mapa de sombra pequeno, visto do sol, com os modelos mínimos: um soldado escurece o outro.
+  private sunSetup() {
+    const c = (this.sunCam = new FreeCamera('sun', Vector3.Zero(), this.scene)); c.mode = Camera.ORTHOGRAPHIC_CAMERA; c.minZ = 1; c.maxZ = 260; c.orthoLeft = c.orthoBottom = -SUN_R; c.orthoRight = c.orthoTop = SUN_R; this.scene.activeCamera = this.cam;
+    const t = (this.sunMap = new RenderTargetTexture('sunMap', 1536, this.scene, { generateMipMaps: false, type: Constants.TEXTURETYPE_FLOAT, format: Constants.TEXTUREFORMAT_R, samplingMode: Texture.NEAREST_SAMPLINGMODE, generateDepthBuffer: true }));
+    t.clearColor = new Color4(1, 1, 1, 1); t.activeCamera = c; t.wrapU = t.wrapV = Texture.CLAMP_ADDRESSMODE;
+    const m = new ShaderMaterial('depth', this.scene, { vertex: 'soldier', fragment: 'depth' }, { attributes: ['position', 'normal', 'color', 'uv', 'uv2', 'tangent'], uniforms: ['viewProjection', 'sun', 'cam', 'fogCol', 'time', 'shadow', 'sunVP'] }); m.setFloat('shadow', 0); m.setMatrix('sunVP', Matrix.Identity()); m.backFaceCulling = false; this.common(m);
+    const list = [...this.shadeNear.values()].map(b => b.mesh); t.renderList = list; t.setMaterialForRendering(list, m);
+    for (const l of this.lamps) l.setTexture('sunMap', t);
+  }
+  private aimSun() {
+    const c = this.cam.position, F = this.cam.getDirection(Vector3.Forward()), l = Math.hypot(F.x, F.z) || 1, high = c.y - height(c.x, c.z), on = !this.light && high < 28, s = this.sunMap, L = this.scene.customRenderTargets, has = L.includes(s);
+    if (on && !has) L.push(s); else if (!on && has) L.splice(L.indexOf(s), 1);
+    if (on) {
+      const x = Math.round(c.x + (F.x / l) * SUN_R * 0.8), z = Math.round(c.z + (F.z / l) * SUN_R * 0.8); this.sunCam.position.set(x - SUN.x * 130, height(x, z) - SUN.y * 130, z - SUN.z * 130); this.sunCam.setTarget(new Vector3(x, height(x, z), z));
+      const m = this.sunCam.getViewMatrix(true).multiply(this.sunCam.getProjectionMatrix(true)); for (const q of this.lamps) q.setMatrix('sunVP', m);
+    }
+    for (const q of this.lamps) q.setFloat('sunOn', on ? 1 : 0);
+  }
   private common(m: ShaderMaterial) { m.setVector3('sun', SUN); m.setVector3('fogCol', FOG); m.setVector3('cam', Vector3.Zero()); m.setFloat('time', 0); this.mats.push(m); }
   private material(name: string, shadow: boolean, sampler: string, tex: BaseTexture) {
-    const m = new ShaderMaterial(name + shadow, this.scene, name, { attributes: ['position', 'normal', 'color', 'uv', 'uv2', 'tangent'], uniforms: ['viewProjection', 'sun', 'cam', 'fogCol', 'time', 'shadow', 'focus'], samplers: [sampler], needAlphaBlending: shadow });
+    const m = new ShaderMaterial(name + shadow, this.scene, name, { attributes: ['position', 'normal', 'color', 'uv', 'uv2', 'tangent'], uniforms: ['viewProjection', 'sun', 'cam', 'fogCol', 'time', 'shadow', 'focus', 'sunVP', 'sunOn'], samplers: [sampler, 'sunMap'], needAlphaBlending: shadow }); m.setMatrix('sunVP', Matrix.Identity()); m.setFloat('sunOn', 0); this.lamps.push(m);
     m.setFloat('shadow', shadow ? 1 : 0); m.setTexture(sampler, tex); this.common(m); m.backFaceCulling = !shadow;
     // O estêncil impede que sombras sobrepostas escureçam duas vezes.
     if (shadow) { m.zOffset = -1; m.stencil.enabled = true; m.stencil.func = Constants.NOTEQUAL; m.stencil.funcRef = 1; m.stencil.opStencilDepthPass = Constants.REPLACE; }
@@ -145,7 +167,7 @@ export class View {
   private scenery(man: ShaderMaterial, sh: ShaderMaterial) {
     let r = 11; const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
     const tex = leafTexture(this.scene), leaf = this.material('leaf', false, 'leaf', tex), leafSh = this.material('leaf', true, 'leaf', tex); leaf.backFaceCulling = false; this.leafMats = [leaf, leafSh]; for (const m of this.leafMats) m.setVector4('focus', new Vector4(0, 0, 0, GRASS_R));
-    const row = (x: number, z: number, s: number, y = 0, h = rnd() * 6.28) => { const e = 1.5; return [x, height(x, z) + y, z, h, 0, 0, 0, 0.02 + rnd() * 0.97, 1, 1, 1, 0, s, (height(x + e, z) - height(x - e, z)) / (2 * e), (height(x, z + e) - height(x, z - e)) / (2 * e), 0]; };
+    const row = (x: number, z: number, s: number, y = 0, h = rnd() * 6.28) => { const e = 1.5; return [x, height(x, z) + y, z, h, -1, 0, 0, 0.02 + rnd() * 0.97, 1, 1, 1, 0, s, (height(x + e, z) - height(x - e, z)) / (2 * e), (height(x, z + e) - height(x, z - e)) / (2 * e), 0]; };
     const all: Batch[] = [], add = (vd: VertexData, m: ShaderMaterial, cap: number, g = 0) => { const b = new Batch(this.mesh(vd, m, g), cap); all.push(b); return b; };
     // Árvores do campo com mais folhas; as de fora e as sombras usam a versão leve.
     const kinds = [0, 1, 2, 3, 4, 5].map(k => { const a = M.treeModel(k, false), b = M.treeModel(k, true); return { near: [add(a.trunk, man, 500), add(a.leaves, leaf, 500)], far: [add(b.trunk, man, 900), add(b.leaves, leaf, 900)], sh: [add(b.trunk, sh, 1100, 1), add(b.leaves, leafSh, 1100, 1)] }; });
@@ -161,11 +183,11 @@ export class View {
     const rock = add(M.rockModel(), man, 260); for (let i = 0; i < 110; i++) rock.put(row((rnd() - 0.5) * 900, (rnd() - 0.5) * 700, 0.25 + rnd() * rnd() * 1.6));
     const house = add(M.houseModel(), man, 12), hs = add(M.houseModel(), sh, 12, 1); for (const [x, z, h] of [[-505, 210, 0.4], [520, 60, -1.2], [-70, 420, 0.15], [560, -300, 2], [-560, -240, 1]]) { const q = row(x, z, 1, 0, h); house.put(q); q[13] = q[14] = 0; hs.put(q); for (let i = 0; i < 5; i++) tree(1, x + 24 + i * 5, z - 14 + i * 2, 0.8 + rnd() * 0.3, true); }
     // Cidade murada com templo dórico, ponto focal ao norte; muros de pedra seca junto à estrada.
-    { const x = 110, z = 560, q = row(x, z, 1, 0, 0.12), t = add(M.cityModel(), man, 2), s = add(M.cityModel(), sh, 2, 1); q[1] += 1; t.put(q); q[13] = q[14] = 0; s.put(q); for (let i = 0; i < 26; i++) { const a = -2.9 + i * 0.105; tree(i % 3 ? 1 : 2, x + Math.cos(a) * 92, z + Math.sin(a) * 62, 0.8 + rnd() * 0.5, true); } }
+    { const x = 110, z = 560, q = row(x, z, 1, 0, 0.12), t = add(M.cityModel(), man, 2); q[1] += 1; t.put(q); for (let i = 0; i < 26; i++) { const a = -2.9 + i * 0.105; tree(i % 3 ? 1 : 2, x + Math.cos(a) * 92, z + Math.sin(a) * 62, 0.8 + rnd() * 0.5, true); } }
     { const wall = add(M.wallModel(), man, 90); for (const [x0, n] of [[-380, 13], [-150, 9], [190, 14]] as const) for (let i = 0; i < n; i++) { const x = x0 + i * 5.9, z = roadAt(x) + 7, g = (roadAt(x + 1) - roadAt(x - 1)) / 2; if (rnd() < 0.16) continue; wall.put(row(x, z, 1, 0, -Math.atan(g))); } }
     for (const b of all) { b.flush(); if (!b.n) b.mesh.setEnabled(false); }
     this.hamletParts(man, sh, leaf, leafSh, row);
-    this.grass = [LEAF.grass, LEAF.reed].map(l => new Batch(this.mesh(M.grassModel(l), leaf), 11000));
+    this.grass = [LEAF.grass, LEAF.reed].map(l => new Batch(this.mesh(M.grassModel(l), leaf), 20000));
   }
   // Aldeia da batalha de assalto: criada uma vez e ligada só nessa batalha.
   private hamletParts(man: ShaderMaterial, sh: ShaderMaterial, leaf: ShaderMaterial, leafSh: ShaderMaterial, row: (x: number, z: number, s: number, y?: number, h?: number) => number[]) {
@@ -183,15 +205,15 @@ export class View {
   private old: Texture | null = null;
   // Capim denso só perto da câmera; muda de lugar conforme ela anda.
   private growGrass() {
-    const F = this.cam.getDirection(Vector3.Forward()), c = this.cam.position, high = c.y - height(c.x, c.z), on = high < 75; for (const b of this.grass) b.mesh.setEnabled(on); if (!on) return;
+    const F = this.cam.getDirection(Vector3.Forward()), c = this.cam.position, high = c.y - height(c.x, c.z), on = high < 40; for (const b of this.grass) b.mesh.setEnabled(on); if (!on) return;
     const l = Math.hypot(F.x, F.z) || 1, x0 = c.x + (F.x / l) * 34, z0 = c.z + (F.z / l) * 34; for (const m of this.leafMats) m.setVector4('focus', new Vector4(this.grassAt.x, 0, this.grassAt.z, GRASS_R));
     if (Math.hypot(x0 - this.grassAt.x, z0 - this.grassAt.z) < 7) return; this.grassAt = { x: x0, z: z0 }; for (const m of this.leafMats) m.setVector4('focus', new Vector4(x0, 0, z0, GRASS_R));
-    const s = this.light ? 1.9 : 1.15, R = GRASS_R, q = this.row; for (const b of this.grass) b.n = 0;
+    const s = this.light ? 1.7 : 0.9, R = GRASS_R, q = this.row; for (const b of this.grass) b.n = 0;
     for (let j = Math.floor((z0 - R) / s); j <= (z0 + R) / s; j++) for (let i = Math.floor((x0 - R) / s); i <= (x0 + R) / s; i++) {
-      const x = (i + hash(i, j, 1)) * s, z = (j + hash(i, j, 2)) * s, h = hash(i, j, 3); if ((x - x0) ** 2 + (z - z0) ** 2 > R * R || noise(x / 9 + 50, z / 9) < 0.3 + h * 0.22) continue;
+      const x = (i + hash(i, j, 1)) * s, z = (j + hash(i, j, 2)) * s, h = hash(i, j, 3); if ((x - x0) ** 2 + (z - z0) ** 2 > R * R || noise(x / 9 + 50, z / 9) < 0.16 + h * 0.2) continue;
       if (inMud(x, z) || Math.abs(z - roadAt(x)) < 3.6 || (h < 0.6 && inForest(x, z))) continue;
       if (this.village && ((x - PLAZA.x) ** 2 + (z - PLAZA.z) ** 2 < PLAZA.r ** 2 || YARDS.some(k => (x - k.x) ** 2 + (z - k.z) ** 2 < k.r * k.r * 0.45))) continue;
-      const y = height(x, z); q[0] = x; q[1] = y - 0.03; q[2] = z; q[3] = h * 6.28; q[4] = 1; q[5] = dryAt(x, z); q[6] = 0; q[7] = hash(i, j, 4); q[12] = 0.45 + hash(i, j, 5) * 0.65; q[13] = height(x + 1, z) - y; q[14] = height(x, z + 1) - y; q[15] = 0; this.grass[h > 0.93 ? 1 : 0].put(q);
+      const y = height(x, z); q[0] = x; q[1] = y - 0.03; q[2] = z; q[3] = h * 6.28; q[4] = 1; q[5] = dryAt(x, z); q[6] = 0; q[7] = hash(i, j, 4); q[12] = 0.7 + hash(i, j, 5) * 0.6; q[13] = height(x + 1, z) - y; q[14] = height(x, z + 1) - y; q[15] = 0; this.grass[h > 0.95 ? 1 : 0].put(q);
     }
     for (const b of this.grass) b.flush();
   }
@@ -257,7 +279,7 @@ export class View {
     this.growGrass();
     const R = this.cam.getDirection(Vector3.Right()), U = this.cam.getDirection(Vector3.Up()), F = this.cam.getDirection(Vector3.Forward());
     this.dustMat.setVector3('right', R); this.dustMat.setVector3('up', U);
-    for (const m of [this.near, this.far, this.tiny, this.dots, this.shade]) for (const b of m.values()) b.n = 0;
+    for (const m of [this.near, this.far, this.tiny, this.dots, this.shade, this.shadeNear]) for (const b of m.values()) b.n = 0;
     for (const b of this.foeFlags) b.n = 0;
     this.marks.n = this.flags.n = this.flagShade.n = this.darts.n = this.arrows.n = this.stones.n = this.dust.n = 0; this.drawn = 0;
     const c = this.cur, p = this.prev;
@@ -281,7 +303,8 @@ export class View {
           const o = u.id === this.over && !sel ? this.overTint : null, far = Math.sqrt(d2), s = (horse ? 2.5 : 1.35) + far * 0.004;
           this.marks.add(x, y, z, s, o ? o[0] : 0.26, o ? o[1] : 0.95, o ? o[2] : 0.2, (o ? o[3] : 0.44) * (st === 9 ? 0.4 : 1), gx, gz, 0, 0, 0, 0, 0, 0);
         }
-        b.put(row); if (d2 < 640 * 640) this.shade.get(model)!.put(row); this.drawn++;
+        if (st === 4 && d2 < 170 * 170 && this.marks.n < 2600) this.marks.add(x, y, z, horse ? 4.4 : 2.5, 0.13, 0.055, 0.035, 0.42 * Math.min(1, sT * 0.6), gx, gz, 0, 0, 0, 0, 0, 0); // chão pisado e manchado
+        b.put(row); if (d2 < 640 * 640) (d2 < 50 * 50 && !this.light ? this.shadeNear : this.shade).get(model)!.put(row); this.drawn++;
         // Flecha acesa na mão, para reconhecer de longe quem usa fogo.
         if (u.flame && u.ammo > 0 && !u.engaged && !u.routing && st !== 4 && st !== 9 && d2 < 200 * 200 && this.dust.n < 700) {
           const a = row[3], fx = Math.sin(a), fz = Math.cos(a), w = Math.sin(this.time * 15 + sd * 80) * 0.04, Y = st === 5 ? 1.45 : 1.12;
@@ -292,17 +315,18 @@ export class View {
       }
       for (const u of c.units) if (!u.gone && u.visible && !u.routing) {
         // O estandarte do general é maior e dourado.
-        const boss = TYPES[u.type].general, x = u.x, z = u.z, t = boss ? [1.25, 0.86, 0.3] : TEAM[u.side], row = [x, height(x, z), z, u.h, 0, 0, 0, 0.3, t[0], t[1], t[2], this.selected.has(u.id) ? 1 : 0, boss ? 1.6 : 1, 0, 0, 0];
+        const boss = TYPES[u.type].general, x = u.x, z = u.z, t = boss ? [1.25, 0.86, 0.3] : TEAM[u.side], row = [x, height(x, z), z, u.h, -1, 0, 0, 0.3, t[0], t[1], t[2], this.selected.has(u.id) ? 1 : 0, boss ? 1.6 : 1, 0, 0, 0];
         (u.side ? this.foeFlags[this.village ? 1 : 0] : this.flags).add(...row); this.flagShade.add(...row);
       }
     }
+    this.aimSun();
     let k = 0;
     for (const s of this.shots) {
       s.t += dt; if (s.t >= s.dur) { if (s.flame && this.burns.length < 260) this.burns.push({ x: s.tx, z: s.tz, t: 0 }); continue; } this.shots[k++] = s;
       const f = s.t / s.dur, L = Math.hypot(s.tx - s.x, s.tz - s.z), arc = L * 0.16, y0 = height(s.x, s.z) + 1.7, y1 = height(s.tx, s.tz) + 1;
       const x = s.x + (s.tx - s.x) * f, z = s.z + (s.tz - s.z) * f, y = y0 + (y1 - y0) * f + arc * 4 * f * (1 - f), sl = (y1 - y0 + arc * 4 * (1 - 2 * f)) / Math.max(1, L);
       if (s.flame) for (let q = 0; q < 3; q++) this.dust.add(x + (s.tx - s.x) / L * (0.45 - q * 0.4), y + sl * (0.45 - q * 0.4), z + (s.tz - s.z) / L * (0.45 - q * 0.4), 0.62 - q * 0.15, 0.95 - q * 0.25, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-      (s.stone ? this.stones : s.bow ? this.arrows : this.darts).add(x, y, z, Math.atan2(s.tx - s.x, s.tz - s.z), 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, -Math.atan(sl));
+      (s.stone ? this.stones : s.bow ? this.arrows : this.darts).add(x, y, z, Math.atan2(s.tx - s.x, s.tz - s.z), -1, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, -Math.atan(sl));
     }
     this.shots.length = k; k = 0;
     // Flechas incendiárias queimam um pouco no chão.
@@ -310,7 +334,7 @@ export class View {
     this.burns.length = k; k = 0;
     for (const s of this.puffs) { s.t += dt; if (s.t >= s.life) continue; this.puffs[k++] = s; const f = s.t / s.life; this.dust.add(s.x + s.t * 0.7, s.y + s.t * 0.55, s.z + s.t * 0.3, s.s * (0.7 + f * 1.8), 0.24 * (1 - f) * Math.min(1, f * 6), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0); }
     this.puffs.length = k;
-    for (const m of [this.near, this.far, this.tiny, this.dots, this.shade]) for (const b of m.values()) b.flush();
+    for (const m of [this.near, this.far, this.tiny, this.dots, this.shade, this.shadeNear]) for (const b of m.values()) b.flush();
     for (const b of [...this.foeFlags, this.marks, this.flags, this.flagShade, this.darts, this.arrows, this.stones, this.dust]) b.flush();
     this.scene.render();
   }

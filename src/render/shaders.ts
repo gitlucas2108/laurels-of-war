@@ -9,18 +9,24 @@ uniform vec3 sun; uniform vec3 cam; uniform vec3 fogCol; uniform float time;
 const NOISE = `
 float h2(vec2 p){ p = fract(p*vec2(0.1031,0.1030)); p += dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x*7.13); }
 float ns(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
-float dryness(vec2 q){ return smoothstep(0.33,0.74, ns(q*0.018+3.0)*0.55+ns(q*0.05)*0.35+ns(q*0.21)*0.12); }
+float dryness(vec2 q){ return smoothstep(0.40,0.80, ns(q*0.018+3.0)*0.55+ns(q*0.05)*0.35+ns(q*0.21)*0.12); }
 float roadAt(float x){ return -46.0 + 46.0*sin(x*0.007) + 14.0*sin(x*0.021); }
 `;
 const LIGHT = `
+// Sombra que um soldado projeta no outro: mapa visto do sol, só perto da câmera.
+uniform highp sampler2D sunMap; uniform float sunOn;
+float sunlit(vec3 l){
+  vec2 e = abs(l.xy-0.5); float edge = smoothstep(0.44,0.5,max(e.x,e.y)); if(sunOn < 0.5 || edge > 0.99) return 1.0;
+  float t = 0.8/1536.0, z = l.z-0.0009, s = 0.0; for(int i=0;i<4;i++){ vec2 o = vec2(i<2?-t:t, (i==0||i==2)?-t:t)*(i==0||i==3?1.0:1.6); s += clamp((texture(sunMap,l.xy+o).r-z)*1400.0+1.0,0.0,1.0); }
+  return mix(s*0.25,1.0,edge); }
 vec3 ambient(vec3 n){ return mix(vec3(0.40,0.33,0.25), vec3(0.47,0.56,0.72), n.y*0.5+0.5); }
 vec3 lit(vec3 base, vec3 n, float shade, float ao){
   float d = max(dot(n, -sun), 0.0);
-  return base * (ambient(n)*0.78*ao + vec3(2.45,1.98,1.38)*d*shade*mix(0.6,1.0,ao));
+  return base * (ambient(n)*0.78*ao + vec3(2.45,1.98,1.38)*d*shade*mix(0.3,1.0,ao));
 }
 vec3 finish(vec3 c, vec3 ray, float dist){
   float f = 1.0 - exp(-pow(dist*0.00046, 1.45));
-  vec3 fc = fogCol + vec3(0.42,0.25,0.06)*pow(max(dot(ray,-sun),0.0),5.0);
+  vec3 fc = fogCol + vec3(0.36,0.22,0.06)*pow(max(dot(ray,-sun),0.0),6.0);
   c = mix(c, fc, clamp(f,0.0,1.0)) * 1.12;
   c = (c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14);
   c = pow(clamp(c,0.0,1.0), vec3(1.0/2.2));
@@ -33,7 +39,7 @@ float cloud(vec2 p){ vec2 q = p*0.0075 + vec2(time*0.012, time*0.006);
 export const soldierVS = `${COMMON}
 attribute vec3 position; attribute vec3 normal; attribute vec4 color; attribute vec2 uv; attribute vec2 uv2; attribute vec4 tangent;
 attribute vec4 world0; attribute vec4 world1; attribute vec4 world2; attribute vec4 world3;
-uniform mat4 viewProjection; uniform float shadow;
+uniform mat4 viewProjection; uniform mat4 sunVP; uniform float shadow; varying vec3 vL;
 varying vec3 vN; varying vec4 vC; varying vec3 vP; varying vec4 vT; varying vec4 vM; varying vec3 vS;
 vec3 rx(vec3 p, float a){ float c=cos(a), s=sin(a); return vec3(p.x, p.y*c-p.z*s, p.y*s+p.z*c); }
 vec3 rz(vec3 p, float a){ float c=cos(a), s=sin(a); return vec3(p.x*c-p.y*s, p.x*s+p.y*c, p.z); }
@@ -54,13 +60,19 @@ void main(){
   float fling = smoothstep(0.0,0.28,t); arm = mix(arm, mix(-2.5,-0.7,fling), thr); el = mix(el, mix(-1.1,-0.1,fling), thr); W = mix(W, mix(1.2,1.8,fling), thr);
   arm = mix(arm,0.25,brace); el = mix(el,-1.15,brace); W = mix(W,1.3,brace);
   arm = mix(arm,-2.5+sin(time*7.0+seed*30.0)*0.35,cheer); el = mix(el,-0.35,cheer); W = mix(W,mix(1.1,1.5,spear)+sin(time*7.0+seed*30.0)*0.2,cheer); W = mix(W,1.45,shell*spear);
+  // Postura própria de cada homem: pés afastados, peso numa perna, tronco e escudo um pouco diferentes.
+  float being = step(-0.5,st), foot = being*(1.0-horse)*(1.0-walk)*(1.0-run)*(1.0-dead), lead = fract(seed*23.0) > 0.35 ? 1.0 : -1.0, turn = (fract(seed*41.0)-0.5)*0.42*foot*(1.0-shell);
+  turn = mix(turn, mix(0.45,-0.4,hit), fight*(1.0-horse)); turn = (turn + sw*(walk*0.07+run*0.13)*(1.0-horse))*being;
+  arm += (fract(seed*61.0)-0.5)*0.22*foot; W += (fract(seed*77.0)-0.5)*0.3*foot*(1.0-spear);
   vec3 elbow = vec3(piv.x, piv.y-0.24, 0.0);
   if(tag > 0.5 && tag < 2.5){
-    float s = tag < 1.5 ? 1.0 : -1.0, a = s*sw*amp + s*fight*(0.28+hit*0.12), fl = max(0.0,-cos(ph)*s)*(walk*0.7+run*1.5) + run*0.25;
+    float s = tag < 1.5 ? 1.0 : -1.0, a = s*sw*amp + s*fight*(0.28+hit*0.12) + s*lead*foot*(0.09+0.13*fract(seed*9.0))*(1.0-fight), fl = foot*(0.06+0.12*step(0.0,-s*lead)) + max(0.0,-cos(ph)*s)*(walk*0.7+run*1.5) + run*0.25;
     vec3 k = vec3(piv.x, piv.y-0.41, 0.0); if(p.y < k.y+0.04){ p = rx(p-k,fl)+k; n = rx(n,fl); }
-    p = rx(p-piv,a)+piv; n = rx(n,a); }
+    p = rx(p-piv,a)+piv; n = rx(n,a); float o = -s*foot*(0.05+0.05*fract(seed*5.0)); p = rz(p-piv,o)+piv; }
+  else if(tag < 0.5 && being > 0.5 && horse < 0.5 && p.y < 0.86){ // o saiote acompanha as coxas
+    float sd = clamp(-p.x*9.0,-1.0,1.0), a = sd*sw*amp + sd*fight*(0.28+hit*0.12) + sd*lead*foot*(0.09+0.13*fract(seed*9.0))*(1.0-fight); p.z += (p.y-0.86)*sin(a)*0.85; p.x *= 1.0+foot*0.12*(0.86-p.y)/0.3; p.z *= 1.0+(walk*0.1+run*0.25)*(0.86-p.y)/0.3; }
   else if(tag > 2.5 && tag < 3.5){ if(p.y < elbow.y+0.05){ p = rx(p-elbow,el)+elbow; n = rx(n,el); } p = rx(p-piv,arm)+piv; n = rx(n,arm); }
-  else if(tag > 3.5 && tag < 4.5){ float a = -0.16*(fight+brace) - sw*amp*0.12 + idle*0.5 - block*0.55 - thr*0.35 - cheer*0.35; a = mix(a,-1.62+(seed-0.5)*0.12,shell); p = rx(p-piv,a)+piv; n = rx(n,a); }
+  else if(tag > 3.5 && tag < 4.5){ float a = (fract(seed*53.0)-0.5)*0.16*foot -0.16*(fight+brace) - sw*amp*0.12 + idle*0.5 - block*0.55 - thr*0.35 - cheer*0.35; a = mix(a,-1.62+(seed-0.5)*0.12,shell); p = rx(p-piv,a)+piv; n = rx(n,a); }
   else if(tag > 4.5 && tag < 8.5){
     float o = tag < 5.5 ? 0.0 : tag < 6.5 ? mix(3.14,0.5,run) : tag < 7.5 ? mix(1.57,3.3,run) : mix(4.71,3.7,run), hind = step(6.5,tag);
     float fl = max(0.0,-cos(ph+o))*(walk*0.8+run*1.3)*mix(1.0,-0.55,hind); vec3 k = vec3(piv.x, 0.55, piv.z-0.13*hind);
@@ -68,7 +80,8 @@ void main(){
     float a = sin(ph+o)*(walk*0.4+run*0.72); p = rx(p-piv,a)+piv; n = rx(n,a); }
   else if(weapon){ vec3 hand = vec3(piv.x, uv2.x, 0.0); float w = W-arm-el; p = rx(p-hand,w)+hand; n = rx(n,w); p = rx(p-elbow,el)+elbow; n = rx(n,el); p = rx(p-piv,arm)+piv; n = rx(n,arm); }
   else if(tag > 9.7 && tag < 10.5){ float k = abs(p.y-piv.y), w = sin(time*2.6+world0.x*0.35+world0.z*0.2+p.y*1.7+p.x*2.2); p.z += w*0.06*k - (run*0.4+walk*0.1)*k*horse; p.x += w*0.03*k; n = normalize(n+vec3(w*0.25,0.0,0.0)); }
-  else if(tag > 10.5){ float a = sin(time*0.6+seed*60.0)*0.35*(1.0-dead)*(1.0-fight), c=cos(a), s=sin(a); p = vec3(p.x*c+p.z*s,p.y,-p.x*s+p.z*c); }
+  else if(tag > 10.5){ float a = (sin(time*0.6+seed*60.0)*0.3-turn*0.6)*(1.0-dead)*(1.0-fight), c=cos(a), s=sin(a); p = vec3(p.x*c+p.z*s,p.y,-p.x*s+p.z*c); }
+  if(horse < 0.5 && (tag < 0.5 || tag > 2.5)){ float c = cos(turn), s = sin(turn); p.xz = vec2(p.x*c+p.z*s, -p.x*s+p.z*c); n.xz = vec2(n.x*c+n.z*s, -n.x*s+n.z*c); p.x += (seed-0.5)*0.05*foot*step(1.0,p.y); }
   p.y += abs(sw)*(walk*0.025+run*0.07); p.z += hit*fight*0.1*(1.0-horse);
   if(tag < 0.5 || (tag > 2.5 && tag < 4.5) || tag > 8.5) p = rx(p, (run*0.13+fight*0.09)*(1.0-dead)*(1.0-horse));
   if(horse > 0.5 && run > 0.5) p = rx(p, sin(ph+0.8)*0.045);
@@ -83,55 +96,64 @@ void main(){
   p = vec3(p.x*c+p.z*s, p.y, -p.x*s+p.z*c); n = normalize(vec3(n.x*c+n.z*s, n.y, -n.x*s+n.z*c));
   if(dead > 0.5) p.y += dot(p.xz, world3.yz);
   if(shadow > 0.5){ float h = max(p.y,0.0); p.xz += sun.xz/(-sun.y)*h; p.y = dot(p.xz, world3.yz) + 0.06; }
-  vec3 w = p + world0.xyz; vP = w; vN = n; vC = color; vT = world2; vM = tangent;
-  vS = vec3(seed, mix(0.42, 1.0, smoothstep(-0.1,1.25,low))*(1.0-dead*0.15), dead);
+  vec3 w = p + world0.xyz; vP = w; vN = n; vC = color; vT = world2; vM = tangent; vL = (sunVP*vec4(w+n*0.05,1.0)).xyz*0.5+0.5;
+  vS = vec3(seed, mix(0.5, 1.0, smoothstep(-0.1,1.25,low))*(1.0-dead*0.15), dead);
   gl_Position = viewProjection * vec4(w,1.0);
 }`;
 
 export const soldierFS = `${COMMON}
 uniform float shadow; uniform highp sampler2DArray gear;
-varying vec3 vN; varying vec4 vC; varying vec3 vP; varying vec4 vT; varying vec4 vM; varying vec3 vS;
+varying vec3 vN; varying vec4 vC; varying vec3 vP; varying vec4 vT; varying vec4 vM; varying vec3 vS; varying vec3 vL;
 ${LIGHT}
 void main(){
   float d = distance(cam, vP);
   if(shadow > 0.5){ gl_FragColor = vec4(0.035,0.035,0.06, 0.55*(1.0-smoothstep(420.0,760.0,d))); return; }
+  float team = floor(vC.a+0.001), ao = fract(vC.a+0.001)*vS.y; ao = clamp(ao*1.04,0.0,1.0);
   float mat = floor(vM.x+0.5), s1 = fract(vS.x*17.3), s2 = fract(vS.x*31.7);
   if(mat > 8.5 && mat < 9.5 && s2 > 0.5) mat = 19.0; // dois emblemas no mesmo exército
-  vec4 tx = texture(gear, vec3(vM.yz, mat)); vec3 tint = mix(vC.rgb, vC.rgb*vT.rgb, vC.a);
+  vec4 tx = texture(gear, vec3(vM.yz, mat)); vec3 tint = mix(vC.rgb, vC.rgb*vT.rgb, team);
   // Lã desbotada em graus diferentes; bronze mais novo ou mais velho; cabelos variados.
-  if(mat > 0.5 && mat < 1.5) tint = mix(tint, vec3(dot(tint,vec3(0.4)))*vec3(1.25,1.0,0.82), s1*0.35);
+  if(mat > 0.5 && mat < 1.5) tint = mix(tint, vec3(dot(tint,vec3(0.4)))*vec3(1.25,1.0,0.82), s1*0.6)*0.82;
   if(mat > 6.5 && mat < 7.5) tint *= mix(vec3(0.72,0.66,0.6), vec3(1.08,1.05,1.0), s2);
   if(mat > 1.5 && mat < 2.5) tint *= 0.8;
-  if(mat > 13.5 && mat < 14.5 && vC.a < 0.5) tint *= 0.7+0.6*s1;
-  if(mat > 12.5 && mat < 13.5){ vec3 coat = s1 < 0.35 ? vec3(1.0) : s1 < 0.6 ? vec3(0.62,0.52,0.5) : s1 < 0.82 ? vec3(1.18,1.02,0.82) : vec3(0.36,0.32,0.34); tint *= vC.r > 0.7 ? vec3(0.94+0.1*s1) : coat; }
-  if(mat > 4.5 && mat < 6.5 && vC.a < 0.5){ vec3 k = mix(vec3(0.74,0.68,0.64), vec3(1.08,1.04,1.0), s2); tint *= k; tx.rgb *= mix(k, vec3(1.0), tx.a); }
+  if(mat > 13.5 && mat < 14.5 && team < 0.5) tint *= 0.7+0.6*s1;
+  if(mat > 12.5 && mat < 13.5){ tint *= 0.93; vec3 coat = s1 < 0.35 ? vec3(1.0) : s1 < 0.6 ? vec3(0.62,0.52,0.5) : s1 < 0.82 ? vec3(1.18,1.02,0.82) : vec3(0.36,0.32,0.34); tint *= vC.r > 0.7 ? vec3(0.94+0.1*s1) : coat; }
+  if(mat > 4.5 && mat < 6.5 && team < 0.5){ vec3 k = mix(vec3(0.74,0.68,0.64), vec3(1.08,1.04,1.0), s2); tint *= k; tx.rgb *= mix(k, vec3(1.0), tx.a); }
   vec3 base = pow(tx.rgb * mix(vec3(1.0), tint, tx.a), vec3(2.2)) * (0.86+0.28*s1);
   // Poeira da marcha nas pernas e barras.
-  base = mix(base, vec3(0.20,0.145,0.085), (1.0-smoothstep(0.42,0.7,vS.y))*0.4 + vS.z*0.25);
+  base = mix(base, vec3(0.20,0.145,0.085), (1.0-smoothstep(0.5,0.74,vS.y))*0.45 + vS.z*0.25);
   vec3 n = normalize(vN), v = normalize(cam-vP); if(dot(n,v) < -0.2) n = -n;
-  float sh = cloud(vP.xz); vec3 c = lit(base, n, sh, vS.y);
+  // Relevo tirado da própria textura: anéis da malha, dobras do pano, veios e traços do rosto.
+  if(d < 32.0){ float amp = mat < 0.5 ? 0.002 : mat < 1.5 ? 0.014 : mat < 2.5 ? 0.007 : mat < 4.5 ? 0.006 : mat < 6.5 ? 0.007 : mat < 7.5 ? 0.0035 : mat < 8.5 ? 0.005 : mat < 13.5 ? 0.0025 : mat < 14.5 ? 0.010 : mat > 16.5 && mat < 18.5 ? 0.012 : 0.0025;
+    float hg = dot(tx.rgb,vec3(0.333))*amp*(1.0-smoothstep(18.0,32.0,d)); vec3 px = dFdx(vP), py = dFdy(vP), r1 = cross(py,n), r2 = cross(n,px); float det = dot(px,r1), D = abs(det); vec3 gr = sign(det)*(dFdx(hg)*r1+dFdy(hg)*r2); float gl = length(gr); gr *= min(1.0, D*1.2/max(gl,1e-9)); n = normalize(D*n - gr); }
+  float sh = cloud(vP.xz)*sunlit(vL); vec3 c = lit(base, n, sh, ao);
   vec3 h = normalize(v - sun); float g = vM.w, nv = max(dot(n,v),0.0);
-  if(g > 0.02){ vec3 r = reflect(-v,n); vec3 env = mix(vec3(0.16,0.12,0.07), vec3(0.62,0.74,0.92), smoothstep(-0.25,0.5,r.y));
-    c = mix(c, base*env*2.0*vS.y, g*0.45); c += (base*1.6+0.12)*vec3(2.6,2.2,1.7)*pow(max(dot(n,h),0.0), mix(12.0,60.0,g))*g*sh*tx.r; }
-  c += ambient(n)*base*pow(1.0-nv,3.0)*0.8*vS.y;
+  if(g > 0.02){ vec3 r = reflect(-v,n); vec3 env = mix(vec3(0.16,0.12,0.07), vec3(0.62,0.74,0.92), smoothstep(-0.25,0.5,r.y)); env += vec3(0.75,0.6,0.42)*smoothstep(0.35,0.95,dot(r,-sun))*sh;
+    c = mix(c, base*env*3.0*ao, g*0.62); c += (base*1.6+0.12)*vec3(2.6,2.2,1.7)*pow(max(dot(n,h),0.0), mix(12.0,60.0,g))*g*sh*tx.r*ao; }
+  c += ambient(n)*base*pow(1.0-nv,3.0)*0.6*ao;
   c = mix(c, c*1.1+vec3(0.02,0.014,0.004), vT.a);
   gl_FragColor = vec4(finish(c,-v,d),1.0);
 }`;
 
+export const depthFS = `precision highp float; void main(){ gl_FragColor = vec4(gl_FragCoord.z,0.0,0.0,1.0); }`;
+
 export const leafVS = `${COMMON}${NOISE}
+uniform highp sampler2D sunMap; uniform float sunOn; uniform mat4 sunVP;
 attribute vec3 position; attribute vec3 normal; attribute vec4 tangent;
 attribute vec4 world0; attribute vec4 world1; attribute vec4 world2; attribute vec4 world3;
 uniform mat4 viewProjection; uniform float shadow; uniform vec4 focus;
 varying vec3 vN; varying vec3 vP; varying vec4 vM; varying vec4 vK;
 void main(){
   vec3 p = position*world3.x; float grass = world1.x, k = grass > 0.5 ? position.y : clamp(position.y*0.12,0.0,1.0);
-  if(grass > 0.5) p *= 1.0-smoothstep(focus.w-16.0, focus.w, distance(world0.xz, focus.xz));
+  if(grass > 0.5) p.y *= (1.0-smoothstep(focus.w-24.0, focus.w, distance(world0.xz, focus.xz)))*(1.0-smoothstep(20.0,40.0,cam.y-world0.y));
   float c = cos(world0.w), s = sin(world0.w); p = vec3(p.x*c+p.z*s, p.y, -p.x*s+p.z*c); vec3 n = vec3(normal.x*c+normal.z*s, normal.y, -normal.x*s+normal.z*c);
   float w = sin(time*1.9+world0.x*0.22+world0.z*0.17+position.y*0.5)*0.6+sin(time*4.3+world0.x*1.3+position.x*2.0)*0.25;
   p.xz += vec2(0.8,0.45)*w*k*(grass > 0.5 ? 0.22 : 0.3);
   p.y += dot(p.xz, world3.yz)*(grass > 0.5 ? 1.0 : 0.0);
   if(shadow > 0.5){ float h = max(p.y,0.0); p.xz += sun.xz/(-sun.y)*h; p.y = dot(p.xz, world3.yz)+0.07; }
-  vP = p+world0.xyz; vN = n; vM = tangent; vK = vec4(grass, abs(world1.w), world1.y, 0.0); gl_Position = viewProjection*vec4(vP,1.0);
+  vP = p+world0.xyz; vN = n; vM = tangent; vK = vec4(grass, abs(world1.w), world1.y, 1.0);
+  if(grass > 0.5 && sunOn > 0.5){ vec3 l = (sunVP*vec4(vP,1.0)).xyz*0.5+0.5; vec2 e = abs(l.xy-0.5); if(max(e.x,e.y) < 0.49) vK.w = mix(0.25, 1.0, clamp((texture(sunMap,l.xy).r-l.z)*1400.0+2.0,0.0,1.0)); }
+  gl_Position = viewProjection*vec4(vP,1.0);
 }`;
 export const leafFS = `${COMMON}
 uniform float shadow; uniform highp sampler2DArray leaf; varying vec3 vN; varying vec3 vP; varying vec4 vM; varying vec4 vK;
@@ -140,8 +162,8 @@ void main(){
   float d = distance(cam,vP); vec4 tx = texture(leaf, vec3(vM.yz, floor(vM.x+0.5))); if(tx.a < mix(0.42,0.24,smoothstep(20.0,260.0,d))) discard;
   if(shadow > 0.5){ gl_FragColor = vec4(0.035,0.035,0.06, 0.52*(1.0-smoothstep(600.0,1000.0,d))); return; }
   vec3 base = pow(tx.rgb, vec3(2.2))*(0.75+0.5*vK.y), v = normalize(cam-vP), n = normalize(vN); float sh = cloud(vP.xz), back = pow(max(dot(-v,-sun),0.0),3.0);
-  if(vK.x > 0.5){ base *= mix(vec3(0.50,0.56,0.44), vec3(0.72,0.66,0.60), vK.z); if(vK.y > 0.965 && vM.w > 0.8) base = mix(base, vec3(0.62,0.07,0.03), 0.75); vec3 c = lit(base, vec3(0.0,1.0,0.0), sh, 0.5+0.5*vM.w); c += base*vec3(1.3,1.1,0.6)*back*sh*vM.w; gl_FragColor = vec4(finish(c,-v,d),1.0); return; }
-  vec3 c = base*(ambient(n)*0.8 + vec3(2.5,2.1,1.5)*(max(dot(n,-sun),0.0)*0.85+0.1)*sh)*mix(0.35,1.0,vM.w*vM.w); c += base*vec3(1.6,1.6,0.6)*back*sh*0.8;
+  if(vK.x > 0.5){ base = mix(vec3(0.070,0.088,0.026), vec3(0.215,0.158,0.074), vK.z)*(0.84+0.32*vK.y)*(0.5+1.1*tx.g*tx.g); sh *= vK.w; vec3 c = lit(base, vec3(0.0,1.0,0.0), sh, 0.55+0.45*vM.w); c += base*vec3(1.0,0.85,0.45)*back*sh*vM.w; gl_FragColor = vec4(finish(c,-v,d),1.0); return; }
+  vec3 c = base*(ambient(n)*0.8 + vec3(2.5,2.1,1.5)*(max(dot(n,-sun),0.0)*0.85+0.1)*sh)*mix(0.2,0.95,vM.w*vM.w); c += base*vec3(1.6,1.6,0.6)*back*sh*0.8;
   gl_FragColor = vec4(finish(c,-v,d),1.0);
 }`;
 
@@ -156,10 +178,10 @@ vec2 gx, gy;
 vec3 soilAt(vec2 q, float l){ return textureGrad(soil, vec3(q*0.21,l), gx, gy).rgb; }
 float lum(vec3 c){ return dot(c, vec3(0.33)); }
 void main(){
-  vec2 q = vP.xz; float d = distance(cam,vP), far = step(0.5,vC.b); float soft = 0.21*(1.0+d*0.010); gx = dFdx(q)*soft; gy = dFdy(q)*soft;
+  vec2 q = vP.xz; float d = distance(cam,vP), far = step(0.5,vC.b); float soft = 0.21*(1.0+d*0.022); gx = dFdx(q)*soft; gy = dFdy(q)*soft;
   vec3 n = normalize(vN); float big = lum(texture(soil, vec3(mat2(0.8,0.6,-0.6,0.8)*q*0.031,2.0)).rgb)*2.3;
   // Mapa do terreno: R seco, G terra e estrada, B bosque, A lama.
-  vec4 sp = far > 0.5 ? vec4(dryness(q),0.0,0.0,0.0) : texture(splat, q/vec2(1400.0,1200.0)+0.5);
+  vec4 sp = far > 0.5 ? vec4(smoothstep(0.30,0.52,lum(texture(soil,vec3(q*0.0023+0.3,4.0)).rgb)*0.7+big*0.12),0.0,0.0,0.0) : texture(splat, q/vec2(1400.0,1200.0)+0.5);
   sp.r = mix(sp.r, 0.55, far > 0.5 ? 1.0-smoothstep(0.0,220.0,max(abs(q.x)-640.0,abs(q.y)-540.0)) : smoothstep(-120.0,0.0,max(abs(q.x)-660.0,abs(q.y)-560.0)));
   vec3 c = vec3(0.0); float fine = 0.5;
   { vec3 G = sp.r < 0.97 ? soilAt(q,0.0) : vec3(0.3), D = sp.r > 0.03 ? soilAt(q+13.0,1.0) : vec3(0.3); fine = clamp(lum(mix(G,D,sp.r))*1.5,0.0,1.0);
@@ -171,8 +193,10 @@ void main(){
   c = pow(c, vec3(2.2));
   // Lavouras ao redor do campo de batalha.
   float farm = smoothstep(0.0,40.0,max(abs(q.x)-470.0,abs(q.y)-370.0))*smoothstep(0.93,0.97,n.y);
-  if(farm > 0.01){ vec2 r = mat2(0.94,0.34,-0.34,0.94)*q/vec2(96.0,62.0), e = abs(fract(r)-0.5)*2.0; float k = h2(floor(r)+17.0); farm *= step(k,0.62)*(1.0-smoothstep(900.0,1500.0,length(q)));
-    vec3 crop = k < 0.2 ? vec3(0.27,0.195,0.085) : k < 0.42 ? vec3(0.085,0.115,0.035) : vec3(0.15,0.10,0.062); crop *= 0.85+0.25*sin(r.x*230.0)*(1.0-smoothstep(60.0,260.0,d)); c = mix(c, mix(vec3(0.04,0.055,0.02), crop, step(max(e.x,e.y),0.95)), farm*0.85); }
+  if(farm > 0.01){ vec2 r = mat2(0.94,0.34,-0.34,0.94)*q/vec2(96.0,62.0), e = abs(fract(r)-0.5)*2.0; float k = h2(floor(r)+17.0), fw = clamp(fwidth(r.x)+fwidth(r.y),0.004,0.2)*1.5; farm *= step(k,0.62)*(1.0-smoothstep(900.0,1500.0,length(q)));
+    vec3 crop = k < 0.2 ? vec3(0.27,0.195,0.085) : k < 0.42 ? vec3(0.085,0.115,0.035) : vec3(0.125,0.088,0.048); crop *= 0.85+0.25*sin(r.x*230.0)*(1.0-smoothstep(60.0,260.0,d)); c = mix(c, mix(vec3(0.035,0.05,0.018), crop, 1.0-smoothstep(0.95-fw,0.95+fw,max(e.x,e.y))), farm*0.85); }
+  // Mata nas serras e pedra exposta nas encostas distantes.
+  if(far > 0.5){ float hi = smoothstep(18.0,80.0,vP.y), t1 = lum(texture(soil,vec3(q*0.0017,4.0)).rgb), t2 = lum(texture(soil,vec3(q.yx*0.0071,2.0)).rgb), m = clamp(0.48+(t1-0.46)*1.5+(t2-0.38)*0.9,0.0,1.0); c = mix(c, vec3(0.030,0.047,0.020)*(0.7+0.9*t2), smoothstep(0.42,0.56,m+hi*0.06)*hi*0.85); c = mix(c, vec3(0.20,0.18,0.15)*(0.6+1.0*t2), smoothstep(0.86,0.70,n.y+(m-0.5)*0.2)*hi*0.8); }
   // Manchas largas de tom, para o campo não parecer liso; vêm prontas em cada vértice.
   c *= mix(vec3(0.80,0.84,0.86), vec3(1.16,1.08,0.96), vC.a);
   c *= 0.6+0.4*big;
