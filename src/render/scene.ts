@@ -79,10 +79,11 @@ export class View {
 
     const gear = gearTexture(this.scene), man = this.material('soldier', false, 'gear', gear), sh = this.material('soldier', true, 'gear', gear);
     this.ground(); this.sky(); this.scenery(man, sh);
-    for (const k of new Set([...Object.values(TYPES).map(t => t.model), 'centurion'])) {
+    const plain = new Set(Object.values(TYPES).map(t => t.model)); // Lotes pequenos travam a placa de vídeo: os dos líderes têm o mesmo tamanho dos outros.
+    for (const k of new Set([...plain, ...Object.values(TYPES).map(t => t.leader)])) {
       this.near.set(k, new Batch(this.mesh(M.soldierModel(k, 0), man), 1400));
-      const tiny = M.soldierModel(k, 2), mini = M.miniModel(k); this.dots.set(k, new Batch(this.mesh(mini, man), 5000)); this.tiny.set(k, new Batch(this.mesh(tiny, man), 5000));
-      this.far.set(k, new Batch(this.mesh(M.soldierModel(k, 1), man), 2500)); this.shade.set(k, new Batch(this.mesh(mini, sh, 1), 5000)); this.shadeNear.set(k, new Batch(this.mesh(tiny, sh, 1), 2000));
+      const tiny = M.soldierModel(k, 2), mini = M.miniModel(k); if (plain.has(k)) { this.dots.set(k, new Batch(this.mesh(mini, man), 5000)); this.shade.set(k, new Batch(this.mesh(mini, sh, 1), 5000)); } this.tiny.set(k, new Batch(this.mesh(tiny, man), 5000));
+      this.far.set(k, new Batch(this.mesh(M.soldierModel(k, 1), man), 2500)); this.shadeNear.set(k, new Batch(this.mesh(tiny, sh, 1), 2000));
     }
     this.flags = new Batch(this.mesh(M.standardModel(), man), 64); // louros só para Roma; palmeira para Cartago e espirais para os lígures
     this.foeFlags = [M.L.aspis, M.L.long].map(k => new Batch(this.mesh(M.standardModel(k), man), 64)); this.flagShade = new Batch(this.mesh(M.standardModel(), sh, 1), 64);
@@ -299,7 +300,7 @@ export class View {
         let dh = B[j + 2] - A[j + 2]; if (dh > Math.PI) dh -= 6.2832; else if (dh < -Math.PI) dh += 6.2832;
         const ph = A[j + 5] + (B[j + 5] - A[j + 5]) * k, sT = st === A[j + 3] && B[j + 4] >= A[j + 4] ? A[j + 4] + (B[j + 4] - A[j + 4]) * k : B[j + 4];
         const t = TEAM[u.side], sd = 0.02 + this.seed[i] * 0.97, horse = TYPES[u.type].mass > 2, tone = 0.86 + sd * 0.28, e = 0.8, gx = (height(x + e, z) - height(x - e, z)) / 1.6, gz = (height(x, z + e) - height(x, z - e)) / 1.6;
-        const kind = TYPES[u.type].model, model = (kind === 'legionary' || kind === 'hastatus') && (i === 0 || this.owner[i - 1] !== this.owner[i]) ? 'centurion' : kind, sel = this.selected.has(u.id) && st !== 4 ? 1 : 0, d2 = dx * dx + dz * dz + dy * dy;
+        const kind = TYPES[u.type].model, model = i === u.lead && dx * dx + dz * dz + dy * dy < 240 * 240 ? TYPES[u.type].leader : kind, sel = this.selected.has(u.id) && st !== 4 ? 1 : 0, d2 = dx * dx + dz * dz + dy * dy;
         const n1 = this.light ? 20 : 27, n2 = this.light ? 55 : 95, b = (d2 > 240 * 240 ? this.dots : d2 > n2 * n2 ? this.tiny : d2 < n1 * n1 ? this.near : this.far).get(model)!;
         const row = this.row; row[0] = x; row[1] = y; row[2] = z; row[3] = A[j + 2] + dh * k; row[4] = st; row[5] = sT; row[6] = ph; row[7] = horse ? -sd : sd; row[8] = t[0] * tone; row[9] = t[1] * tone; row[10] = t[2] * tone; row[11] = sel; row[12] = 0.95 + sd * 0.1; row[13] = gx; row[14] = gz; row[15] = 0;
         if (st !== 4 && (sel || u.id === this.over)) { // de longe a marca cresce um pouco, para continuar visível
@@ -307,7 +308,7 @@ export class View {
           this.marks.add(x, y, z, s, o ? o[0] : 0.26, o ? o[1] : 0.95, o ? o[2] : 0.2, (o ? o[3] : 0.44) * (st === 9 ? 0.4 : 1), gx, gz, 0, 0, 0, 0, 0, 0);
         }
         if (st === 4 && d2 < 170 * 170 && this.marks.n < 2600) this.marks.add(x, y, z, horse ? 4.4 : 2.5, 0.13, 0.055, 0.035, 0.42 * Math.min(1, sT * 0.6), gx, gz, 0, 0, 0, 0, 0, 0); // chão pisado e manchado
-        b.put(row); if (d2 < 640 * 640) (d2 < 50 * 50 && !this.light ? this.shadeNear : this.shade).get(model)!.put(row); this.drawn++;
+        b.put(row); if (d2 < 640 * 640) (d2 < 50 * 50 && !this.light ? this.shadeNear.get(model) : this.shade.get(kind))!.put(row); this.drawn++;
         // Flecha acesa na mão, para reconhecer de longe quem usa fogo.
         if (u.flame && u.ammo > 0 && !u.engaged && !u.routing && st !== 4 && st !== 9 && d2 < 200 * 200 && this.dust.n < 700) {
           const a = row[3], fx = Math.sin(a), fz = Math.cos(a), w = Math.sin(this.time * 15 + sd * 80) * 0.04, Y = st === 5 ? 1.45 : 1.12;

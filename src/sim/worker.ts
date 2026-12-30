@@ -13,7 +13,7 @@ function send() {
   if (!sim) return;
   const men = sim.snapshot();
   const units = sim.units.map(u => ({
-    id: u.id, side: u.side, type: u.type, men: u.members.length, initial: u.initial, x: u.cx, z: u.cz, ax: u.x, az: u.z, h: u.h, files: u.files,
+    id: u.id, side: u.side, type: u.type, men: u.members.length, initial: u.initial, lead: u.lead, x: u.cx, z: u.cz, ax: u.x, az: u.z, h: u.h, files: u.files,
     morale: u.morale, fatigue: u.fatigue, cohesion: u.cohesion, ammo: u.ammo, formation: u.formation, skirmish: u.skirmish, guard: u.guard, fire: u.fire, flame: u.flame, cry: u.def.cry ? u.cryCd : -1, wavering: u.wavering,
     running: u.moving && u.running, rally: u.def.general ? u.rallyCd : -1, why: u.why, foe: u.engaged > 0 ? u.lastEnemy : -1,
     engaged: u.engaged > 0, routing: u.routing, gone: u.gone || !u.members.length, moving: u.moving, kills: u.kills, fled: u.fled,
@@ -28,7 +28,7 @@ export type Snapshot = {
   shots: { x: number; z: number; tx: number; tz: number; dur: number; stone: boolean; flame?: boolean; bow?: boolean }[];
   events: { t: string; side: number; unit: number }[];
   units: {
-    id: number; side: 0 | 1; type: string; men: number; initial: number; x: number; z: number; ax: number; az: number; h: number; files: number;
+    id: number; side: 0 | 1; type: string; men: number; initial: number; lead: number; x: number; z: number; ax: number; az: number; h: number; files: number;
     morale: number; fatigue: number; cohesion: number; ammo: number; formation: string; skirmish: boolean; guard: boolean; fire: boolean; flame: boolean; cry: number; wavering: boolean; engaged: boolean; routing: boolean;
     gone: boolean; moving: boolean; running: boolean; rally: number; why: string; foe: number; kills: number; fled: number; visible: boolean; order: any; wait: number;
   }[];
