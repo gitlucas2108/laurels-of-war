@@ -1,5 +1,5 @@
 import { View } from './render/scene';
-import { HOLD, TYPES, type Level, type Command, type Formation, type Order } from './sim/sim';
+import { HOLD, TYPES, walls, type Level, type Command, type Formation, type Order } from './sim/sim';
 import { FORESTS, HALF_X, HALF_Z, MUD, PLAZA, YARDS, height } from './sim/terrain';
 import type { Snapshot, ToWorker } from './sim/worker';
 
@@ -79,13 +79,14 @@ const ACTIONS: { id: string; label: string; key: string; tip: string; show: (us:
   { id: 'rally', label: 'Reunir tropas', key: 'O', tip: 'O general anima quem está perto e pode deter uma fuga. Precisa de 90 s para repetir', show: us => us.some(u => u.rally === 0), run: () => cmd({ c: 'rally', units: ids() }) },
   { id: 'cry', label: 'Grito de guerra', key: 'U', tip: 'Anima a tropa e abala os inimigos próximos. Precisa de 75 s para repetir', show: us => us.some(u => u.cry === 0), run: () => cmd({ c: 'cry', units: ids() }) },
   { id: 'guard', label: 'Guardar posição', key: 'J', tip: 'Luta sem avançar, sem perseguir e sem atacar por conta própria', show: () => true, on: us => us.every(u => u.guard), run: () => cmd({ c: 'guard', units: ids(), on: !chosen().every(u => u.guard) }) },
+  { id: 'shields', label: 'Erguer escudos', key: 'P', tip: 'Quase intransponível de frente, conforme o soldado. Anda devagar, ataca menos, não lança e segue frágil nos flancos e nas costas', show: us => us.some(u => walls(TYPES[u.type])), on: us => us.filter(u => walls(TYPES[u.type])).every(u => u.shields), run: () => { const on = !chosen().filter(u => walls(TYPES[u.type])).every(u => u.shields); cmd({ c: 'shields', units: ids(), on }); say(on ? 'Escudos erguidos.' : 'Escudos em posição normal.'); } },
   { id: 'fire', label: 'Lançar à vontade', key: 'F', tip: 'Desligue para poupar os projéteis', show: us => us.some(u => TYPES[u.type].range > 0), on: us => us.some(u => u.fire), run: () => cmd({ c: 'fire', units: ids(), on: !chosen().some(u => u.fire) }) },
   { id: 'flame', label: 'Flechas incendiárias', key: 'I', tip: 'Ferem mais e derrubam a moral, mas acertam menos e demoram mais para recarregar', show: us => us.some(u => TYPES[u.type].flame), on: us => us.filter(u => TYPES[u.type].flame).every(u => u.flame), run: () => { const on = !chosen().filter(u => TYPES[u.type].flame).every(u => u.flame); cmd({ c: 'flame', units: ids(), on }); say(on ? 'Flechas incendiárias preparadas.' : 'Flechas comuns preparadas.'); } },
   { id: 'hold', label: 'Parar', key: 'H', tip: 'Mantém a posição', show: () => true, run: () => cmd({ c: 'order', units: ids(), order: { t: 'hold' } }) },
 ];
-const spacing = (u: U) => { const cav = TYPES[u.type].mass > 2 ? 1.5 : 1; return ({ linha: 1.25, cerrada: 0.95, aberta: 2.6, lancas: 0.95, cunha: 1.5, tartaruga: 0.82, circulo: 1.9 } as Record<string, number>)[u.formation] * cav; };
+const spacing = (u: U) => { if (u.shields) return 0.92; const cav = TYPES[u.type].mass > 2 ? 1.5 : 1; return ({ linha: 1.25, cerrada: 0.95, aberta: 2.6, lancas: 0.95, cunha: 1.5, tartaruga: 0.82, circulo: 1.9 } as Record<string, number>)[u.formation] * cav; };
 // Distância entre as fileiras, para desenhar onde cada soldado vai ficar.
-const depthGap = (u: U) => (({ linha: 1.5, cerrada: 1.1, aberta: 2.6, lancas: 1.15, cunha: 1.6, tartaruga: 0.86, circulo: 1.9 } as Record<string, number>)[u.formation] ?? 1.5) * (TYPES[u.type].mass > 2 ? 2 : 1);
+const depthGap = (u: U) => u.shields ? 1 : (({ linha: 1.5, cerrada: 1.1, aberta: 2.6, lancas: 1.15, cunha: 1.6, tartaruga: 0.86, circulo: 1.9 } as Record<string, number>)[u.formation] ?? 1.5) * (TYPES[u.type].mass > 2 ? 2 : 1);
 // Correr vale na hora para a ordem em curso e continua valendo para as próximas.
 function setRun(on: boolean) { runMode = on; cmd({ c: 'run', units: ids(), on }); refresh(); }
 // Distribui as unidades: em bloco, mantendo as posições relativas, ou ao longo da linha arrastada.

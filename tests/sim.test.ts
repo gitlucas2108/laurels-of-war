@@ -104,3 +104,21 @@ describe('rajadas', () => {
     expect(start.length).toBeGreaterThanOrEqual(4); expect(size.reduce((a, q) => a + q, 0) / size.length).toBeGreaterThan(0.9); for (let i = 1; i < start.length; i++) expect(start[i] - start[i - 1]).toBeLessThan(8);
   });
 });
+
+describe('escudos erguidos', () => {
+  // Quem defende fica parado e recebe um ataque; o dano é somado em seis batalhas curtas.
+  const hold = (type: string, on: boolean, from: 'frente' | 'costas') => { let dmg = 0, dealt = 0; for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const back = from === 'costas', s = new Sim(setup(seed), [{ type, side: 0, x: 0, z: -200 }, { type: 'iberians', side: 1, x: 0, z: back ? -240 : -160, h: back ? 0 : Math.PI } as any]), [u, v] = s.units; s.started = true;
+    for (const q of s.units) { q.fire = false; q.guard = q === u; } s.raise(u, on); s.give(v, atk(0)); for (let i = 0; i < 20 * 45; i++) { u.h = 0; u.morale = v.morale = 60; s.step(); }
+    const lost = (q: typeof u) => q.initial * 100 - q.members.reduce((a, m) => a + s.hp[m], 0); dmg += lost(u); dealt += lost(v); } return { dmg, dealt }; };
+  it('de frente protegem muito mais, conforme o soldado, e a tropa fere menos', () => {
+    const r: Record<string, number> = {}; for (const t of ['principes', 'gauls', 'triarii']) { const a = hold(t, false, 'frente'), b = hold(t, true, 'frente'); r[t] = b.dmg / a.dmg; console.log(t, 'dano recebido', a.dmg | 0, '→', b.dmg | 0, 'causado', a.dealt | 0, '→', b.dealt | 0); expect(b.dealt).toBeLessThan(a.dealt); }
+    expect(r.principes).toBeLessThan(0.6); expect(r.triarii).toBeLessThan(0.7); expect(r.gauls).toBeLessThan(0.7); expect(r.principes).toBeLessThan(r.gauls);
+  });
+  it('só infantaria de escudo grande ergue; sem corrida e desfeito por formação incompatível', () => {
+    const s = new Sim(setup(), [{ type: 'principes', side: 0, x: 0, z: -200 }, { type: 'archers', side: 0, x: 60, z: -200 }, { type: 'equites', side: 0, x: 120, z: -200 }]); s.command({ c: 'shields', units: [0, 1, 2], on: true }, 0);
+    expect(s.units.map(u => u.shields)).toEqual([true, false, false]); expect(s.speed(s.units[0], true)).toBeLessThan(s.units[0].def.walk);
+    s.command({ c: 'formation', units: [0], f: 'tartaruga' }, 0); expect(s.units[0].shields).toBe(false); s.command({ c: 'shields', units: [0], on: true }, 0); expect(s.units[0].formation).toBe('cerrada');
+  });
+  it('pelas costas não ajudam', () => { const a = hold('principes', false, 'costas'), b = hold('principes', true, 'costas'); console.log('costas', a.dmg | 0, '→', b.dmg | 0); expect(b.dmg).toBeGreaterThan(a.dmg * 0.7); });
+});

@@ -1,4 +1,5 @@
 import type { Level, Order, Sim, Unit } from './sim';
+import { walls } from './sim';
 import { height, PLAZA } from './terrain';
 
 export type Plan = 'cerco' | 'frontal' | 'altura' | 'praca';
@@ -105,6 +106,8 @@ export class Commander {
     if (can('tartaruga') && !u.engaged) { if (u.shelled > 0.12 && foot > 60 && horse > 70) set('tartaruga'); else if (u.formation === 'tartaruga' && (u.shelled < 0.02 || foot < 45 || horse < 55)) set('linha'); }
     if (u.formation === 'tartaruga' && u.engaged) set('linha');
     if (can('lancas') && !u.engaged) { if (horse < 60 && foot > 40) set('lancas'); else if (u.formation === 'lancas' && horse > 95) set('linha'); }
+    // Quem espera o choque ergue os escudos; quem ataca, foge do fogo ou é cercado, não. Na aldeia e no Fácil, ninguém usa.
+    if (walls(u.def) && !this.sim.village && this.level > 0) { const want = u.order.t === 'hold' && u.flankHits < 3 && (foot < 30 || horse < 45) && u.formation !== 'tartaruga'; if (want !== u.shields) this.sim.raise(u, want); }
     if (can('circulo') && u.ammo > 0 && !u.engaged) set(foot < 60 && horse > 90 && !u.moving ? 'circulo' : 'aberta');
     // Fogo contra cavalaria, tropa indisciplinada ou já abalada; flecha comum contra o resto.
     if (u.def.flame && u.order.t === 'attack') { const v = this.sim.units[u.order.target]; if (v) u.flame = this.sim.mounted(v.def) || v.def.discipline < 0.6 || v.morale < 42; }
