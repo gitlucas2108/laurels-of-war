@@ -47,7 +47,14 @@ export interface Unit {
   running: boolean; rallyT: number; rallyCd: number; why: string; // why: o que mais pesa na moral agora
 }
 export interface Shot { x: number; z: number; tx: number; tz: number; t: number; dur: number; target: number; from: number; dmg: number; stone: boolean; flame?: boolean; bow?: boolean }
-export interface Setup { scale: number; seed: number; instant: boolean; player: 0 | 1; scene?: 'campo' | 'aldeia' }
+export interface Setup { scale: number; seed: number; instant: boolean; player: 0 | 1; scene?: 'campo' | 'aldeia'; level?: Level }
+// Dificuldade: muda só o exército do computador. No nível 2 ele luta em plenas condições.
+export type Level = 0 | 1 | 2;
+export const LEVELS = [
+  { men: 0.9, morale: -5, skill: -1, armour: -1, charge: 0.88 },
+  { men: 0.95, morale: -3, skill: 0, armour: 0, charge: 0.95 },
+  { men: 1, morale: 0, skill: 0, armour: 0, charge: 1 },
+];
 // Segundos com a praça tomada, sem defensores, para vencer.
 export const HOLD = 180;
 
@@ -127,7 +134,8 @@ export class Sim {
   rnd() { this.s = (this.s + 0x6d2b79f5) | 0; let t = Math.imul(this.s ^ (this.s >>> 15), 1 | this.s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 
   add(type: string, side: 0 | 1, x: number, z: number, files?: number) {
-    const def = TYPES[type], men = Math.round(def.men * this.setup.scale);
+    const e = LEVELS[side === this.setup.player ? 2 : this.setup.level ?? 2], base = TYPES[type], men = Math.round(base.men * this.setup.scale * e.men);
+    const def: UnitType = { ...base, morale: base.morale + e.morale, skill: base.skill + e.skill, armour: Math.max(0, base.armour + e.armour), charge: base.charge * e.charge };
     const f = def.formations[0] as Formation;
     const u: Unit = {
       id: this.units.length, side, type, def, members: [], initial: men, x, z, h: side ? Math.PI : 0,
