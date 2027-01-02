@@ -1,6 +1,6 @@
 import { View } from './render/scene';
-import { TYPES, type Command, type Formation, type Order } from './sim/sim';
-import { FORESTS, HALF_X, HALF_Z, MUD, height } from './sim/terrain';
+import { HOLD, TYPES, type Command, type Formation, type Order } from './sim/sim';
+import { FORESTS, HALF_X, HALF_Z, MUD, PLAZA, YARDS, height } from './sim/terrain';
 import type { Snapshot, ToWorker } from './sim/worker';
 
 type U = Snapshot['units'][number];
@@ -12,9 +12,13 @@ const post = (m: ToWorker) => worker.postMessage(m);
 const cmd = (c: Command) => post({ m: 'cmd', cmd: c });
 
 const params = new URLSearchParams(location.search);
-let snap: Snapshot | null = null, scale = Number(params.get('homens')) || 120, instant = true, speed = 1, paused = false, playing = false, full = true, confine = true, edgeTurn = true;
+let snap: Snapshot | null = null, scale = Number(params.get('homens')) || 120, instant = true, speed = 1, paused = false, playing = false, full = true, confine = true, edgeTurn = true, scenario: 'campo' | 'aldeia' = params.get('cena') === 'aldeia' ? 'aldeia' : 'campo';
+// Última linha em que o jogador pode posicionar as tropas antes da batalha.
+const LIMIT = -50;
+const village = () => !!snap?.village, foeName = () => (village() ? 'Lígures' : 'Cartago');
+const inYard = (g: { x: number; z: number }) => village() && YARDS.some(y => Math.hypot(g.x - y.x, g.z - y.z) < y.r);
 const sel = view.selected, groups = new Map<string, number[]>();
-let pings: { x: number; z: number; t: number; hostile: boolean }[] = [], ghosts: { x: number; z: number; h: number; w: number }[] = [];
+let pings: { x: number; z: number; t: number; hostile: boolean }[] = [], ghosts: { x: number; z: number; h: number; w: number; u: U; files: number }[] = [];
 
 const ICON: Record<string, string> = {
   light: '<path d="M5 25 25 5M25 5l-7 1M25 5l-1 7M9 13l-3-3M20 24l-3-3"/>',
@@ -28,6 +32,7 @@ const icon = (type: string) => `<svg viewBox="0 0 30 30">${ICON[TYPES[type].gene
 const glyphs = new Map<string, Path2D>();
 function glyph(type: string) { const k = TYPES[type].general ? 'general' : TYPES[type].kind; let p = glyphs.get(k); if (!p) { p = new Path2D(); for (const q of ICON[k].matchAll(/ d="([^"]+)"/g)) p.addPath(new Path2D(q[1])); if (k === 'spear') { p.moveTo(21, 17); p.arc(13, 17, 8, 0, 7); } glyphs.set(k, p); } return p; }
 const tone = (v: number) => (v > 0.6 ? '#84b862' : v > 0.35 ? '#e0b04c' : '#d8593f');
+const KIND: Record<string, string> = { light: 'infantaria leve', heavy: 'infantaria', spear: 'lanceiros', cavalry: 'cavalaria', horse_archer: 'cavalaria leve' };
 const FORM: Record<string, string> = { linha: 'Linha', cerrada: 'Cerrada', aberta: 'Aberta', lancas: 'Muro de lanças', cunha: 'Cunha', tartaruga: 'Tartaruga', circulo: 'Círculo' };
 const mine = () => (snap ? snap.units.filter(u => u.side === 0 && !u.gone) : []);
 const chosen = () => mine().filter(u => sel.has(u.id) && !u.routing);
@@ -44,7 +49,10 @@ worker.onmessage = (e: MessageEvent<Snapshot>) => {
     if (ev.t === 'empty' && !ev.side) say(`${n}: acabaram os projéteis. Partindo para o corpo a corpo.`);
     if (ev.t === 'rally') say(ev.side ? `${n}: o inimigo se reagrupou.` : `${n} voltou à formação.`);
     if (ev.t === 'general') say(ev.side ? 'O general inimigo caiu!' : 'Seu general caiu!');
-    if (ev.t === 'end') setTimeout(result, 1800);
+    if (ev.t === 'horn') say(ev.side ? 'O general inimigo reúne as tropas.' : 'O general reuniu as tropas: ânimo renovado para quem está perto.');
+    if (ev.t === 'plaza') say('Você domina a praça! Os defensores perderam a confiança.');
+    if (ev.t === 'retake') say('Os defensores voltaram à praça.');
+    if (ev.t === 'end') { if (ev.side === 0 && !snap.pursue) say('O exército inimigo está em fuga!'); setTimeout(result, 1500); }
   }
 };
 worker.onerror = e => say('Erro na simulação: ' + e.message);
@@ -63,17 +71,22 @@ const ACTIONS: { id: string; label: string; key: string; tip: string; show: (us:
     id: f, label: FORM[f], key: 'ZXCVBNM'[i], tip: ['Formação equilibrada', 'Mais defesa, mais lenta', 'Reduz perdas por projéteis', 'Barreira de lanças: forte de frente, frágil nos flancos', 'Concentra a carga', 'Teto de escudos contra projéteis: lenta e fraca de perto', 'Cavaleiros giram enquanto lançam e ficam difíceis de acertar'][i],
     show: (us: U[]) => us.some(u => TYPES[u.type].formations.includes(f)), on: (us: U[]) => us.every(u => u.formation === f), run: () => cmd({ c: 'formation', units: ids(), f }),
   })),
-  { id: 'relieve', label: 'Revezar linhas', key: 'R', tip: 'A tropa cansada recua e a descansada logo atrás assume', show: us => us.some(u => ['heavy', 'spear'].includes(TYPES[u.type].kind)), run: () => cmd({ c: 'relieve', units: ids() }) },
+  { id: 'relieve', label: 'Revezar linhas', key: 'Y', tip: 'A tropa cansada recua e a descansada logo atrás assume', show: us => us.some(u => ['heavy', 'spear'].includes(TYPES[u.type].kind)), run: () => cmd({ c: 'relieve', units: ids() }) },
   { id: 'give', label: 'Ceder terreno', key: 'G', tip: 'Recua passo a passo, de frente para o inimigo', show: () => true, run: () => cmd({ c: 'giveGround', units: ids() }) },
   { id: 'feign', label: 'Retirada fingida', key: 'T', tip: 'Finge fugir, para adiante e volta a encarar o inimigo', show: () => true, run: () => cmd({ c: 'feign', units: ids() }) },
-  { id: 'skirmish', label: 'Fustigar', key: 'F', tip: 'Recua sozinha quando o inimigo se aproxima, para não lutar corpo a corpo', show: us => us.some(u => TYPES[u.type].range > 40), on: us => us.some(u => u.skirmish), run: () => cmd({ c: 'skirmish', units: ids(), on: !chosen().some(u => u.skirmish) }) },
+  { id: 'skirmish', label: 'Fustigar', key: 'K', tip: 'Recua sozinha quando o inimigo se aproxima, para não lutar corpo a corpo', show: us => us.some(u => TYPES[u.type].range > 40), on: us => us.some(u => u.skirmish), run: () => cmd({ c: 'skirmish', units: ids(), on: !chosen().some(u => u.skirmish) }) },
+  { id: 'rally', label: 'Reunir tropas', key: 'O', tip: 'O general anima quem está perto e pode deter uma fuga. Precisa de 90 s para repetir', show: us => us.some(u => u.rally === 0), run: () => cmd({ c: 'rally', units: ids() }) },
   { id: 'cry', label: 'Grito de guerra', key: 'U', tip: 'Anima a tropa e abala os inimigos próximos. Precisa de 75 s para repetir', show: us => us.some(u => u.cry === 0), run: () => cmd({ c: 'cry', units: ids() }) },
   { id: 'guard', label: 'Guardar posição', key: 'J', tip: 'Luta sem avançar, sem perseguir e sem atacar por conta própria', show: () => true, on: us => us.every(u => u.guard), run: () => cmd({ c: 'guard', units: ids(), on: !chosen().every(u => u.guard) }) },
-  { id: 'fire', label: 'Lançar à vontade', key: 'P', tip: 'Desligue para poupar os projéteis', show: us => us.some(u => TYPES[u.type].range > 0), on: us => us.some(u => u.fire), run: () => cmd({ c: 'fire', units: ids(), on: !chosen().some(u => u.fire) }) },
+  { id: 'fire', label: 'Lançar à vontade', key: 'F', tip: 'Desligue para poupar os projéteis', show: us => us.some(u => TYPES[u.type].range > 0), on: us => us.some(u => u.fire), run: () => cmd({ c: 'fire', units: ids(), on: !chosen().some(u => u.fire) }) },
   { id: 'flame', label: 'Flechas incendiárias', key: 'I', tip: 'Ferem mais e derrubam a moral, mas acertam menos e demoram mais para recarregar', show: us => us.some(u => TYPES[u.type].flame), on: us => us.filter(u => TYPES[u.type].flame).every(u => u.flame), run: () => { const on = !chosen().filter(u => TYPES[u.type].flame).every(u => u.flame); cmd({ c: 'flame', units: ids(), on }); say(on ? 'Flechas incendiárias preparadas.' : 'Flechas comuns preparadas.'); } },
   { id: 'hold', label: 'Parar', key: 'H', tip: 'Mantém a posição', show: () => true, run: () => cmd({ c: 'order', units: ids(), order: { t: 'hold' } }) },
 ];
 const spacing = (u: U) => { const cav = TYPES[u.type].mass > 2 ? 1.5 : 1; return ({ linha: 1.25, cerrada: 0.95, aberta: 2.6, lancas: 0.95, cunha: 1.5, tartaruga: 0.82, circulo: 1.9 } as Record<string, number>)[u.formation] * cav; };
+// Distância entre as fileiras, para desenhar onde cada soldado vai ficar.
+const depthGap = (u: U) => (({ linha: 1.5, cerrada: 1.1, aberta: 2.6, lancas: 1.15, cunha: 1.6, tartaruga: 0.86, circulo: 1.9 } as Record<string, number>)[u.formation] ?? 1.5) * (TYPES[u.type].mass > 2 ? 2 : 1);
+// Correr vale na hora para a ordem em curso e continua valendo para as próximas.
+function setRun(on: boolean) { runMode = on; cmd({ c: 'run', units: ids(), on }); refresh(); }
 // Distribui as unidades: em bloco, mantendo as posições relativas, ou ao longo da linha arrastada.
 function plan(a: { x: number; z: number }, b: { x: number; z: number } | null): { u: U; x: number; z: number; h: number; files?: number; w: number }[] {
   const us = chosen(); if (!us.length) return [];
@@ -89,8 +102,9 @@ function plan(a: { x: number; z: number }, b: { x: number; z: number } | null): 
   return us.map(u => { const ox = u.ax - cx, oz = u.az - cz; return { u, x: a.x + ox * c + oz * s, z: a.z - ox * s + oz * c, h, w: u.files * spacing(u) }; });
 }
 function issue(a: { x: number; z: number }, b: { x: number; z: number } | null, run: boolean) {
+  if (inYard(a) && !b) { say('Não dá para ir até ali: o cercado bloqueia o caminho.'); return; }
   for (const p of plan(a, b)) {
-    const z = snap!.started ? p.z : Math.min(-50, p.z);
+    const z = snap!.started ? p.z : Math.min(LIMIT, p.z);
     cmd({ c: 'order', units: [p.u.id], order: { t: 'move', x: p.x, z, h: p.h, files: p.files, run } as Order }); pings.push({ x: p.x, z, t: 1, hostile: false });
   }
 }
@@ -110,6 +124,7 @@ const CUR = {
   // Arco verde: o alvo está ao alcance. Arco âmbar: a tropa ainda precisa se aproximar.
   shoot: bow('#7dff5a'), far: bow('#ffc65a'),
   pick: cursor('<path d="M5 3v21l6-5 4 9 5-2-4-9h8z" fill="#f4d58c" stroke="#2a1a08" stroke-width="2"/>', 5, 3, 'pointer'),
+  no: cursor('<g stroke="#2a0d08" stroke-width="7"><path d="M8 8l16 16M24 8 8 24"/></g><g stroke="#ff6a4a" stroke-width="3"><path d="M8 8l16 16M24 8 8 24"/></g>', 16, 16, 'not-allowed'),
   move: cursor('<path d="M16 3v20M9 16l7 8 7-8M8 29h16" stroke="#201508" stroke-width="6"/><path d="M16 3v20M9 16l7 8 7-8M8 29h16" stroke="#f4d58c" stroke-width="2.6"/>', 16, 24, 'crosshair'),
 };
 function unitAt(x: number, y: number, side = -1): U | null {
@@ -174,7 +189,7 @@ window.addEventListener('pointermove', e => { // na janela inteira: o arrasto po
   if (!down) return;
   if (down.b === 1) { view.yaw += e.movementX * 0.005; view.pitch = Math.max(0.12, Math.min(1.4, view.pitch + e.movementY * 0.004)); }
   else if (down.b === 0) { const d = $('drag').style, w = Math.abs(mouse.x - down.x), h = Math.abs(mouse.y - down.y); d.display = w + h > 8 ? 'block' : 'none'; d.left = Math.min(mouse.x, down.x) + 'px'; d.top = Math.min(mouse.y, down.y) + 'px'; d.width = w + 'px'; d.height = h + 'px'; }
-  else if (down.b === 2 && down.g && Math.hypot(mouse.x - down.x, mouse.y - down.y) > 14) { const g = view.pick(mouse.x, mouse.y); ghosts = g ? plan(down.g, g) : []; }
+  else if (down.b === 2 && down.g && Math.hypot(mouse.x - down.x, mouse.y - down.y) > 14) { const g = view.pick(mouse.x, mouse.y); ghosts = g ? plan(down.g, g).map(p => ({ ...p, z: snap!.started ? p.z : Math.min(LIMIT, p.z), files: p.files ?? p.u.files })) : []; }
 });
 const cancel = () => { down = null; ghosts = []; $('drag').style.display = 'none'; };
 canvas.addEventListener('pointercancel', cancel);
@@ -210,6 +225,7 @@ window.addEventListener('keydown', e => {
   if (k === ' ') { e.preventDefault(); if (snap?.started) setSpeed(0); }
   else if (k === 'ESCAPE') { if (attackMode) attackMode = false; else if (sel.size) sel.clear(); else if (locked) { release(); say('Cursor solto. Clique no campo para prendê-lo de novo.'); } refresh(); }
   else if (k === 'L') goGeneral();
+  else if (k === 'R' && !e.ctrlKey && !e.repeat) { if (chosen().length) { setRun(!runMode); say(runMode ? 'Correndo. A tropa se cansa mais.' : 'Em marcha normal.'); } }
   else if (e.ctrlKey && k === 'A') { e.preventDefault(); selectAll(); }
   else if (/^[1-9]$/.test(k)) { if (e.ctrlKey) { e.preventDefault(); groups.set(k, [...sel]); say(`Grupo ${k} definido.`); } else if (groups.has(k)) { sel.clear(); groups.get(k)!.forEach(i => sel.add(i)); refresh(); } }
   else if (!e.ctrlKey && !e.repeat) { const us = chosen(), a = ACTIONS.find(q => q.key === k); if (a && us.length && a.show(us)) a.run(); }
@@ -251,13 +267,25 @@ function drawCursor() {
 // Tropas de longo alcance escolhidas, com projéteis, e quais já alcançam o alvo.
 const shooters = () => chosen().filter(u => TYPES[u.type].range > 40 && u.ammo > 0);
 const reaches = (u: U, v: U) => Math.hypot(u.x - v.x, u.z - v.z) <= TYPES[u.type].range + 5;
+const blocked = () => { const g = view.pick(mouse.x, mouse.y); return !!g && inYard(g); };
+// Moral, cansaço e combate em palavras.
+const WHY: Record<string, string> = { baixas: 'muitas baixas', flancos: 'flancos expostos', panico: 'companheiros em fuga', projeteis: 'sob projéteis', cansaco: 'exaustão', semgeneral: 'perdeu o general', praca: 'perdeu a praça', defende: 'defende a própria praça', reunida: 'animada pelo chamado do general', grito: 'animada pelo grito de guerra', general: 'confiante com o general por perto', comando: 'o general está com ela' };
+function mood(u: U) { const k = u.morale / (TYPES[u.type].morale + 4), w = u.routing ? 'Em fuga' : u.wavering || k < 0.42 ? 'Vacilando' : k < 0.68 ? 'Abalada' : k < 0.93 ? 'Firme' : 'Ansiosa pela batalha'; return w + (WHY[u.why] && !u.routing ? ` (${WHY[u.why]})` : ''); }
+const breath = (u: U) => (u.fatigue < 8 ? 'Descansada' : u.fatigue < 24 ? 'Aquecida' : u.fatigue < 42 ? 'Ofegante' : u.fatigue < 62 ? 'Cansada' : u.fatigue < 82 ? 'Muito cansada' : 'Exausta');
+function doing(u: U) {
+  if (u.routing) return 'Fugindo'; if (u.wait > 0) return `Mensageiro a caminho (${u.wait.toFixed(1)} s)`;
+  if (u.engaged) { const v = snap!.units[u.foe], k = v ? (u.men * (20 + u.morale) * TYPES[u.type].attack) / Math.max(1, v.men * (20 + v.morale) * TYPES[v.type].attack) : 1; return 'Lutando, ' + (k > 2 ? 'vitória quase certa' : k > 1.2 ? 'em vantagem' : k > 0.8 ? 'luta equilibrada' : k > 0.5 ? 'em desvantagem' : 'derrota provável'); }
+  if (u.order.t === 'attack' && TYPES[u.type].range > 40 && u.ammo > 0 && !u.moving && u.fire) return 'Atirando de longe';
+  if (u.order.t === 'move' || u.order.t === 'attack') return (u.running ? 'Correndo' : 'Em marcha') + (u.order.t === 'attack' ? ' para atacar' : '');
+  return ({ hold: 'Em posição', back: 'Cedendo terreno', feign: 'Abrindo distância' } as Record<string, string>)[u.order.t];
+}
 function hovering() {
   const tip = $('tip'); hover = playing && mouse.inside && !mouse.onUi && !down && !edge ? aimAt(mouse.x, mouse.y) : null;
-  const n = chosen().length, foe = hover?.side === 1, sh = foe ? shooters() : [], ok = hover ? sh.filter(u => reaches(u, hover!)).length : 0, aim = sh.length > 0 && sh.length === n; shape = !playing ? CUR.base : edge ? CUR[edge as 'up'] : mouse.onUi ? CUR.pick : foe && n ? (ok ? CUR.shoot : aim ? CUR.far : CUR.attack) : attackMode ? CUR.attack : hover ? CUR.pick : n ? CUR.move : CUR.base; canvas.style.cursor = shape;
+  const n = chosen().length, foe = hover?.side === 1, sh = foe ? shooters() : [], ok = hover ? sh.filter(u => reaches(u, hover!)).length : 0, aim = sh.length > 0 && sh.length === n; shape = !playing ? CUR.base : edge ? CUR[edge as 'up'] : mouse.onUi ? CUR.pick : foe && n ? (ok ? CUR.shoot : aim ? CUR.far : CUR.attack) : attackMode ? CUR.attack : hover ? CUR.pick : n ? (village() && blocked() ? CUR.no : CUR.move) : CUR.base; canvas.style.cursor = shape;
   view.over = hover ? hover.id : -1; view.overTint = !foe ? [1, 1, 1, 0.26] : ok ? [0.45, 1, 0.35, 0.5] : n ? [1, 0.42, 0.28, 0.4] : [0.8, 0.62, 0.95, 0.32];
   const hint = locked && mouse.onUi ? under?.closest('[title]')?.getAttribute('title') : null; tip.hidden = !hover && !hint; if (hint && !hover) { tip.textContent = hint; tip.style.left = Math.min(innerWidth - 300, mouse.x + 18) + 'px'; tip.style.top = Math.max(4, mouse.y - 40) + 'px'; return; } if (!hover) return;
-  tip.innerHTML = `<b>${TYPES[hover.type].name}</b> ${hover.men} homens<br>${foe ? (n ? (snap!.started ? (ok ? `<span class="ok">Ao alcance: clique para lançar${sh.some(u => u.flame) ? ' com fogo' : ''}</span>` : aim ? '<span class="far">Fora do alcance: vão se aproximar</span>' : 'Clique para atacar') : 'Inicie a batalha para atacar') : 'Selecione suas tropas para atacar') : 'Clique para selecionar'}`;
-  tip.style.left = Math.min(innerWidth - 230, mouse.x + 20) + 'px'; tip.style.top = Math.min(innerHeight - 60, mouse.y + 18) + 'px';
+  tip.innerHTML = `<b>${TYPES[hover.type].name}</b> (${KIND[TYPES[hover.type].kind]}), ${hover.men} homens<br><span class="dim">${foe ? foeName() : 'Roma'} · ${doing(hover)}<br>${mood(hover)}<br>${breath(hover)}</span><br>${foe ? (n ? (snap!.started ? (ok ? `<span class="ok">Ao alcance: clique para lançar${sh.some(u => u.flame) ? ' com fogo' : ''}</span>` : aim ? '<span class="far">Fora do alcance: vão se aproximar</span>' : 'Clique para atacar') : 'Inicie a batalha para atacar') : 'Selecione suas tropas para atacar') : 'Clique para selecionar'}`;
+  tip.style.left = Math.min(innerWidth - 340, mouse.x + 20) + 'px'; tip.style.top = Math.min(innerHeight - 130, mouse.y + 18) + 'px';
 }
 
 // ---------- Painéis ----------
@@ -265,7 +293,7 @@ const cards = new Map<number, HTMLButtonElement>();
 function buildCards() {
   $('cards').innerHTML = ''; cards.clear();
   for (const u of mine()) {
-    const b = document.createElement('button'); b.title = TYPES[u.type].general ? `${TYPES[u.type].name} (tecla L)` : TYPES[u.type].name; b.innerHTML = `${TYPES[u.type].general ? '<em>General</em>' : ''}${icon(u.type)}<span></span><div class="meter"><b></b></div>`;
+    const b = document.createElement('button'); b.title = TYPES[u.type].general ? `${TYPES[u.type].name} (tecla L)` : TYPES[u.type].name; b.innerHTML = `${TYPES[u.type].general ? '<em>General</em>' : ''}<i class="go"></i>${icon(u.type)}<span></span><div class="meter"><b></b></div>${TYPES[u.type].range ? '<div class="meter shots"><b></b></div>' : ''}`;
     b.onclick = e => { if (!e.shiftKey && !e.ctrlKey) sel.clear(); sel.has(u.id) ? sel.delete(u.id) : sel.add(u.id); refresh(); b.blur(); };
     b.ondblclick = () => { const v = snap!.units[u.id]; view.target.set(v.x, 0, v.z); };
     $('cards').append(b); cards.set(u.id, b);
@@ -276,29 +304,32 @@ function refresh() {
   if (!snap) return;
   for (const [id, b] of cards) {
     const u = snap.units[id]; b.className = `card${TYPES[u.type].general ? ' boss' : ''}${sel.has(id) ? ' sel' : ''}${u.engaged ? ' fight' : ''}${u.routing ? ' rout' : ''}${u.gone ? ' gone' : ''}`;
+    // Uma seta: em marcha. Duas: correndo. Espadas: em combate.
+    const go = b.querySelector<HTMLElement>('.go')!, now = u.engaged ? '⚔' : u.running ? '︽' : u.moving ? '︿' : ''; if (go.textContent !== now) go.textContent = now;
+    const shots = b.querySelector<HTMLElement>('.shots b'); if (shots) shots.style.width = (u.ammo / TYPES[u.type].ammo) * 100 + '%';
     b.querySelector('span')!.textContent = String(u.men); const m = b.querySelector<HTMLElement>('.meter b')!; const v = Math.max(0, Math.min(1, u.morale / 75)); m.style.width = v * 100 + '%'; m.style.background = tone(v);
   }
   for (const [s, m, b] of [[0, 'menA', 'barA'], [1, 'menB', 'barB']] as const) {
     const us = snap.units.filter(u => u.side === s), men = us.reduce((a, u) => a + (u.routing ? 0 : u.men), 0), all = us.reduce((a, u) => a + u.initial, 0);
     $(m).textContent = `${men.toLocaleString('pt-BR')} em combate`; $(b).style.width = (men / all) * 100 + '%';
   }
+  $('foe').textContent = foeName(); const q = $('plaza'), left = Math.ceil(HOLD - snap.hold); q.hidden = !playing || !village() || !snap.started || !!snap.pursue; if (!q.hidden) { q.className = snap.hold > 0 ? 'mine' : ''; q.textContent = snap.hold > 0 ? `Praça sob seu domínio: vitória em ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : snap.held ? 'Tome a praça ou ponha o inimigo em fuga' : 'Você domina a praça: elimine quem resta nela'; }
   const t = Math.floor(snap.time); $('clock').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
   const us = chosen(), shown = playing && us.length ? ACTIONS.filter(a => a.show(us)) : [];
   const key = shown.map(a => a.id + (a.on?.(us) ? 1 : 0)).join() + playing + snap.started + attackMode + runMode;
   if (key !== orderKey) {
     orderKey = key; $('orders').innerHTML = '';
-    if (playing && !snap.started) { const b = document.createElement('button'); b.textContent = 'Iniciar batalha'; b.className = 'on start'; b.onclick = () => { post({ m: 'start' }); say('A batalha começou.'); }; $('orders').append(b); }
+    if (playing && !snap.started) { const b = document.createElement('button'); b.textContent = 'Iniciar batalha'; b.className = 'on start'; b.onclick = () => { post({ m: 'start' }); $('speech').hidden = true; say('A batalha começou.'); }; $('orders').append(b); }
     const extra = (t: string, tip: string, on: boolean, run: () => void) => { const b = document.createElement('button'); b.textContent = t; b.title = tip; b.className = on ? 'main on' : 'main'; b.onclick = () => { run(); b.blur(); refresh(); }; $('orders').append(b); };
     if (playing) { extra('Selecionar tudo', 'Seleciona todo o exército', false, selectAll); extra('General (L)', 'Seleciona o general e leva a câmera até ele', false, goGeneral); }
     if (shown.length && snap.started) extra('Atacar', 'Clique aqui e depois no inimigo', attackMode, () => { attackMode = !attackMode; if (attackMode) say('Clique no inimigo que deseja atacar.'); });
-    if (shown.length) extra('Correr', 'As próximas ordens serão em corrida', runMode, () => (runMode = !runMode));
+    if (shown.length) extra('Correr (R)', 'Vale para a ordem em curso e para as próximas. Correr cansa a tropa', runMode, () => setRun(!runMode));
     for (const a of shown) { const b = document.createElement('button'); b.textContent = `${a.label} (${a.key})`; b.title = a.tip; if (a.on?.(us)) b.classList.add('on'); b.onclick = () => { a.run(); b.blur(); }; $('orders').append(b); }
   }
   const p = $('info'); p.hidden = !playing || us.length === 0;
   if (us.length === 1) {
     const u = us[0], d = TYPES[u.type]; const bar = (v: number) => `<div class="meter"><b style="width:${Math.max(3, v * 100)}%;background:${tone(v)}"></b></div>`;
-    const doing = u.wait > 0 ? `Mensageiro a caminho (${u.wait.toFixed(1)} s)` : u.wavering ? 'Vacilando' : u.engaged ? 'Em combate' : u.order.t === 'attack' && d.range > 40 && u.ammo > 0 && !u.moving && u.fire ? 'Atirando de longe' : ({ hold: 'Em posição', move: 'Em marcha', attack: 'Avançando para atacar', back: 'Cedendo terreno', feign: 'Abrindo distância' } as Record<string, string>)[u.order.t];
-    p.innerHTML = `<h3>${d.name}</h3><p>${d.note}</p><dl><dt>Homens</dt><dd>${u.men} de ${u.initial}</dd><dt>Moral</dt><dd>${bar(Math.min(1, u.morale / 75))}</dd><dt>Fôlego</dt><dd>${bar(1 - u.fatigue / 100)}</dd><dt>Coesão</dt><dd>${bar(u.cohesion)}</dd>${d.range ? `<dt>Projéteis</dt><dd>${Math.ceil(u.ammo)} por homem${d.flame ? (u.flame ? ', incendiárias' : ', comuns') : ''}</dd>` : ''}<dt>Baixas feitas</dt><dd>${u.kills}</dd><dt>Situação</dt><dd>${doing}</dd></dl>`;
+    p.innerHTML = `<h3>${d.name}</h3><p>${d.note}</p><dl><dt>Homens</dt><dd>${u.men} de ${u.initial}</dd><dt>Moral</dt><dd>${bar(Math.min(1, u.morale / 75))}</dd><dt>Fôlego</dt><dd>${bar(1 - u.fatigue / 100)}</dd><dt>Coesão</dt><dd>${bar(u.cohesion)}</dd>${d.range ? `<dt>Projéteis</dt><dd>${Math.ceil(u.ammo)} por homem${d.flame ? (u.flame ? ', incendiárias' : ', comuns') : ''}</dd>` : ''}<dt>Baixas feitas</dt><dd>${u.kills}</dd><dt>Situação</dt><dd>${doing(u)}</dd></dl><p class="mood">${mood(u)}. ${breath(u)}.</p>`;
   } else if (us.length) p.innerHTML = `<h3>${us.length} unidades</h3><p>${us.reduce((a, u) => a + u.men, 0).toLocaleString('pt-BR')} homens selecionados</p>`;
 }
 const map = $<HTMLCanvasElement>('map'), mc = map.getContext('2d')!; const mx = (x: number) => ((x + HALF_X) / (2 * HALF_X)) * 200, mz = (z: number) => (1 - (z + HALF_Z) / (2 * HALF_Z)) * 156;
@@ -307,21 +338,39 @@ const relief = document.createElement('canvas'); relief.width = 200; relief.heig
 map.onpointerdown = e => { const go = (q: PointerEvent) => { const b = map.getBoundingClientRect(); view.target.x = ((q.clientX - b.left) / b.width) * 2 * HALF_X - HALF_X; view.target.z = HALF_Z - ((q.clientY - b.top) / b.height) * 2 * HALF_Z; }; go(e); try { map.setPointerCapture(e.pointerId); } catch { /* cursor preso */ } map.onpointermove = go; map.onpointerup = () => (map.onpointermove = null); };
 function drawMap() {
   mc.drawImage(relief, 0, 0); if (!snap) return;
-  for (const u of snap.units) if (!u.gone && u.visible) { mc.save(); mc.translate(mx(u.x), mz(u.z)); mc.rotate(u.h); mc.globalAlpha = u.routing ? 0.45 : 1; mc.fillStyle = sel.has(u.id) ? '#7dff5a' : u.side ? '#b67be0' : '#ef5a4b'; if (TYPES[u.type].general) { mc.fillStyle = '#ffd25e'; mc.strokeStyle = u.side ? '#5b2a80' : '#8d1d14'; mc.lineWidth = 2; mc.rotate(-u.h); mc.beginPath(); for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5 - Math.PI / 2, q = i % 2 ? 3 : 6.5; mc.lineTo(Math.cos(a) * q, Math.sin(a) * q); } mc.closePath(); mc.stroke(); mc.fill(); } else mc.fillRect(-4.5, -2, 9, 4); mc.restore(); }
+  if (village()) { for (const f of YARDS) { mc.fillStyle = 'rgba(120,88,48,.85)'; mc.beginPath(); mc.arc(mx(f.x), mz(f.z), (f.r / (2 * HALF_X)) * 200, 0, 7); mc.fill(); } mc.strokeStyle = snap.hold > 0 ? '#7dff5a' : '#ffe3a0'; mc.lineWidth = 1.5; mc.beginPath(); mc.arc(mx(PLAZA.x), mz(PLAZA.z), (PLAZA.r / (2 * HALF_X)) * 200, 0, 7); mc.stroke(); }
+  if (!snap.started && playing) { mc.strokeStyle = '#d8402c'; mc.lineWidth = 1.5; mc.beginPath(); mc.moveTo(0, mz(LIMIT)); mc.lineTo(200, mz(LIMIT)); mc.stroke(); }
+  for (const u of snap.units) if (!u.gone && u.visible) { mc.save(); mc.translate(mx(u.x), mz(u.z)); mc.rotate(u.h); mc.globalAlpha = u.routing ? 0.45 : 1; mc.fillStyle = sel.has(u.id) ? '#7dff5a' : u.side ? (village() ? '#e2cd92' : '#b67be0') : '#ef5a4b'; if (TYPES[u.type].general) { mc.fillStyle = '#ffd25e'; mc.strokeStyle = u.side ? '#5b2a80' : '#8d1d14'; mc.lineWidth = 2; mc.rotate(-u.h); mc.beginPath(); for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5 - Math.PI / 2, q = i % 2 ? 3 : 6.5; mc.lineTo(Math.cos(a) * q, Math.sin(a) * q); } mc.closePath(); mc.stroke(); mc.fill(); } else mc.fillRect(-4.5, -2, 9, 4); mc.restore(); }
   mc.save(); mc.translate(mx(view.target.x), mz(view.target.z)); mc.rotate(view.yaw); mc.strokeStyle = '#fff'; mc.beginPath(); mc.moveTo(-9, -12); mc.lineTo(0, 0); mc.lineTo(9, -12); mc.stroke(); mc.restore();
 }
 function drawOverlay(dt: number) {
   const r = Math.min(devicePixelRatio, 1.5), W = innerWidth, H = innerHeight; if (over.width !== Math.round(W * r) || over.height !== Math.round(H * r)) { over.width = Math.round(W * r); over.height = Math.round(H * r); }
   octx.setTransform(r, 0, 0, r, 0, 0); octx.clearRect(0, 0, W, H); if (!snap || !playing) return;
   const line = (pts: [number, number][], col: string, w: number) => { octx.strokeStyle = col; octx.lineWidth = w; octx.beginPath(); let on = false; for (const [x, z] of pts) { const p = view.project(x, height(x, z) + 0.4, z); if (!p) { on = false; continue; } on ? octx.lineTo(p.x, p.y) : octx.moveTo(p.x, p.y); on = true; } octx.stroke(); };
-  for (const g of ghosts) { const c = Math.cos(g.h), s = Math.sin(g.h), w = g.w / 2; line([[g.x - c * w, g.z + s * w], [g.x + c * w, g.z - s * w]], '#ffe3a0', 4); line([[g.x - c * 2, g.z + s * 2], [g.x + s * 6, g.z + c * 6], [g.x + c * 2, g.z - s * 2]], '#ffe3a0', 2); }
+  // Antes da batalha, a linha vermelha marca até onde dá para posicionar as tropas.
+  if (!snap.started) { const edge2 = Array.from({ length: 61 }, (_, i) => [((i / 60) * 2 - 1) * HALF_X, LIMIT + 3] as [number, number]); line(edge2, 'rgba(60,8,4,.45)', 5); line(edge2, 'rgba(216,64,44,.9)', 2.5); }
+  if (village()) line(Array.from({ length: 49 }, (_, i) => [PLAZA.x + Math.cos((i / 48) * 6.2832) * PLAZA.r, PLAZA.z + Math.sin((i / 48) * 6.2832) * PLAZA.r] as [number, number]), snap.hold > 0 ? 'rgba(125,255,90,.75)' : 'rgba(255,240,205,.5)', 2);
+  // Marcadores do arrasto: uma seta por soldado, já virada para a frente, e a seta vermelha do rumo.
+  if (ghosts.length) {
+    const all = ghosts.reduce((a, g) => a + g.u.men, 0), skip = all > 1500 ? 3 : all > 700 ? 2 : 1; octx.fillStyle = '#ffe94a'; octx.beginPath();
+    for (const g of ghosts) {
+      const c = Math.cos(g.h), s = Math.sin(g.h), sx = spacing(g.u), sz = depthGap(g.u), wedge = g.u.formation === 'cunha', k = TYPES[g.u.type].mass > 2 ? 0.95 : 0.55 * Math.sqrt(skip);
+      const at = (x: number, z: number) => view.project(x, height(x, z) + 0.15, z);
+      for (let i = 0; i < g.u.men; i += skip) {
+        const r = wedge ? Math.floor(Math.sqrt(i)) : Math.floor(i / g.files), l = wedge ? (i - r * r - r) * sx * 0.8 : ((i % g.files) - (g.files - 1) / 2) * sx, x = g.x + c * l - s * r * sz, z = g.z - s * l - c * r * sz;
+        const p = at(x + s * k, z + c * k), q = at(x - c * k * 0.7 - s * k * 0.6, z + s * k * 0.7 - c * k * 0.6), m = at(x - s * k * 0.2, z - c * k * 0.2), t = at(x + c * k * 0.7 - s * k * 0.6, z - s * k * 0.7 - c * k * 0.6); if (!p || !q || !m || !t) continue;
+        octx.moveTo(p.x, p.y); octx.lineTo(q.x, q.y); octx.lineTo(m.x, m.y); octx.lineTo(t.x, t.y); octx.closePath();
+      }
+    }
+    octx.fill(); octx.fillStyle = '#c8281c'; for (const g of ghosts) { const c = Math.cos(g.h), s = Math.sin(g.h), P = [[-1.4, 2.5], [-1.4, 5], [-3, 5], [0, 8.5], [3, 5], [1.4, 5], [1.4, 2.5]].map(([a, b]) => { const x = g.x + c * a + s * b, z = g.z - s * a + c * b; return view.project(x, height(x, z) + 0.2, z); }); if (P.some(p => !p)) continue; octx.beginPath(); P.forEach((p, i) => (i ? octx.lineTo(p!.x, p!.y) : octx.moveTo(p!.x, p!.y))); octx.closePath(); octx.fill(); }
+  }
   // Alcance das tropas de tiro escolhidas; o inimigo que pode ser atingido ganha contorno verde.
   const aimers = shooters(); if (aimers.length && aimers.length <= 3) for (const u of aimers) { const R = TYPES[u.type].range + 5; octx.setLineDash([7, 7]); line(Array.from({ length: 25 }, (_, i) => { const a = u.h + (i / 24 - 0.5) * 2.3; return [u.x + Math.sin(a) * R, u.z + Math.cos(a) * R] as [number, number]; }), 'rgba(125,255,90,.5)', 1.5); octx.setLineDash([]); }
   pings = pings.filter(p => (p.t -= dt) > 0); for (const p of pings) { const R = 3 + (1 - p.t) * 5; octx.globalAlpha = p.t; line(Array.from({ length: 17 }, (_, i) => [p.x + Math.cos(i * 0.3927) * R, p.z + Math.sin(i * 0.3927) * R] as [number, number]), p.hostile ? '#ff6a4a' : '#ffe3a0', 2.5); octx.globalAlpha = 1; }
   // Flâmulas: tipo da tropa, homens e moral. A do general é dourada, maior e tem nome.
   const list = snap.units.filter(u => !u.gone && u.visible).map(u => ({ u, p: view.project(u.x, height(u.x, u.z) + (TYPES[u.type].general ? 7.4 : 4.9), u.z) })).filter(q => q.p && q.p.d < 800).sort((a, b) => Number(!!TYPES[a.u.type].general) - Number(!!TYPES[b.u.type].general) || b.p!.d - a.p!.d);
   for (const { u, p } of list) {
-    const boss = !!TYPES[u.type].general, s = sel.has(u.id) || hover?.id === u.id, w = boss ? 38 : 25, H1 = boss ? 38 : 27, x = p!.x - w / 2, y = p!.y - H1 - 6, base = u.side ? ['#6b3f8c', '#43235c'] : ['#a83226', '#6d1710'];
+    const boss = !!TYPES[u.type].general, s = sel.has(u.id) || hover?.id === u.id, w = boss ? 38 : 25, H1 = boss ? 38 : 27, x = p!.x - w / 2, y = p!.y - H1 - 6, base = u.side ? (village() ? ['#93804f', '#5c4b28'] : ['#6b3f8c', '#43235c']) : ['#a83226', '#6d1710'];
     octx.globalAlpha = u.routing ? 0.75 : s || boss ? 1 : 0.9; const g = octx.createLinearGradient(0, y, 0, y + H1); g.addColorStop(0, u.routing ? '#eee6d6' : boss ? '#ffe08a' : base[0]); g.addColorStop(1, u.routing ? '#c9bfa9' : boss ? '#c98f2c' : base[1]);
     octx.beginPath(); octx.moveTo(x, y); octx.lineTo(x + w, y); octx.lineTo(x + w, y + H1); octx.lineTo(p!.x, y + H1 + 6); octx.lineTo(x, y + H1); octx.closePath(); octx.fillStyle = g; octx.fill(); octx.lineWidth = s ? 2.4 : boss ? 2 : 1; octx.strokeStyle = sel.has(u.id) ? '#7dff5a' : s ? '#fff3c9' : boss ? base[1] : 'rgba(20,10,5,.7)'; octx.stroke();
     const ink = u.routing || boss ? '#35200c' : '#fff4dd', k = boss ? 0.68 : 0.46; octx.save(); octx.translate(p!.x - 15 * k, y + 2); octx.scale(k, k); octx.strokeStyle = ink; octx.lineWidth = 2.6; octx.lineJoin = octx.lineCap = 'round'; octx.stroke(glyph(u.type)); octx.restore();
@@ -333,9 +382,15 @@ function drawOverlay(dt: number) {
 }
 
 // ---------- Telas ----------
+// Fala do general enquanto as tropas se posicionam. Textos escritos para este jogo.
+const SPEECH = {
+  campo: ['“Soldados! Cartago veio de longe para nos ver recuar. Mostrem que fez a viagem à toa.”', '“Guardem as fileiras, confiem no homem ao lado e hoje voltaremos com louros.”'],
+  aldeia: ['“São valentes, mas brigam cada um por si. Nós lutamos juntos. Tomem aquela praça!”', '“Vélites à frente, escudos firmes atrás. Quando eles descerem, a cavalaria fecha a porta.”'],
+};
 function begin() {
   sel.clear(); groups.clear(); view.reset(); snap = null; playing = true; $('modal').className = ''; orderKey = 'x'; $('log').innerHTML = '';
-  post({ m: 'init', setup: { scale, seed: Number(params.get('semente')) || (Math.random() * 1e9) | 0, instant, player: 0 } }); setSpeed(1);
+  post({ m: 'init', setup: { scale: scenario === 'aldeia' ? Math.round(scale * 1.35) : scale, seed: Number(params.get('semente')) || (Math.random() * 1e9) | 0, instant, player: 0, scene: scenario } }); setSpeed(1); view.setVillage(scenario === 'aldeia');
+  document.documentElement.style.setProperty('--pun', scenario === 'aldeia' ? '#c0a45e' : '#9a62c4'); $('speech').hidden = false; $('speech').textContent = SPEECH[scenario][(Math.random() * SPEECH[scenario].length) | 0];
   view.target.set(0, 0, -130); view.yaw = 0; view.pitch = 0.42; view.dist = 105; view.pitch = 0.36;
   const wait = setInterval(() => { if (snap) { clearInterval(wait); buildCards(); refresh(); } }, 30);
   attackMode = runMode = false; say('Posicione as tropas com o mouse e clique em Iniciar batalha.');
@@ -343,15 +398,18 @@ function begin() {
 function menu() {
   playing = false; release(); const m = $('modal'); m.className = 'show';
   const opt = (v: number, t: string) => `<button data-s="${v}" class="${scale === v ? 'on' : ''}">${t}</button>`;
-  m.innerHTML = `<div class="sheet"><h1>LAURELS OF WAR</h1><p>Protótipo de batalha. Um exército consular romano enfrenta uma força de Cartago em um campo fictício da Apúlia, na época das Guerras Púnicas. O general inimigo escolhe um plano diferente a cada partida.</p>
-  <h2>Tamanho da batalha</h2><div class="row" id="size">${opt(70, 'Cerca de 1.700')}${opt(120, 'Cerca de 2.900')}${opt(165, 'Cerca de 4.000')}</div>
+  m.innerHTML = `<div class="sheet"><h1>LAURELS OF WAR</h1><p>Protótipo de batalha.</p>
+  <h2>Batalha</h2><div class="row" id="scene"><button data-c="aldeia">Assalto à aldeia</button><button data-c="campo">Campo aberto</button></div><p id="about"></p>
+  <h2>Tamanho da batalha</h2><div class="row" id="size">${opt(70, 'Pequena')}${opt(120, 'Média')}${opt(165, 'Grande')}</div>
   <h2>Comando</h2><div class="row" id="mode"><button data-i="1" class="${instant ? 'on' : ''}">Imediato</button><button data-i="0" class="${instant ? '' : 'on'}">Com mensageiros</button></div><p id="hint"></p>
   <h2>Tela</h2><div class="row" id="screen"><button data-f="1" class="${full ? 'on' : ''}">Tela cheia</button><button data-f="0" class="${full ? '' : 'on'}">Janela</button></div>
   <h2>Cursor</h2><div class="row" data-opt="confine"><button data-v="1">Preso à tela do jogo</button><button data-v="0">Livre</button></div>
   <h2>Bordas laterais da tela</h2><div class="row" data-opt="edge"><button data-v="1">Girar a câmera</button><button data-v="0">Deslizar o mapa</button></div>
   <h2>Gráficos</h2><div class="row" data-opt="gfx"><button data-v="1">Detalhados</button><button data-v="0">Leves</button></div>
-  <h2>Controles</h2><div class="keys"><span><kbd>Clique</kbd> selecionar uma unidade</span><span><kbd>Clicar e arrastar</kbd> selecionar várias</span><span><kbd>Clique no inimigo</kbd> atacar, com qualquer botão</span><span><kbd>Direito no chão</kbd> mover; duplo para correr</span><span><kbd>Direito e arrastar</kbd> definir a linha</span><span><kbd>Borda de cima ou de baixo</kbd> avançar e recuar</span><span><kbd>Bordas laterais</kbd> girar em 360º</span><span><kbd>Laterais, no terço de baixo</kbd> deslizar o mapa</span><span><kbd>L</kbd> ir ao general</span><span><kbd>Esc</kbd> soltar o cursor</span><span><kbd>Roda</kbd> aproximar e afastar</span><span><kbd>Botão do meio</kbd> girar a câmera</span><span><kbd>Clique duplo</kbd> selecionar o mesmo tipo</span><span><kbd>Espaço</kbd> pausar; dá para ordenar parado</span></div>
+  <h2>Controles</h2><div class="keys"><span><kbd>Clique</kbd> selecionar uma unidade</span><span><kbd>Clicar e arrastar</kbd> selecionar várias</span><span><kbd>Clique no inimigo</kbd> atacar, com qualquer botão</span><span><kbd>Direito no chão</kbd> mover; duplo para correr</span><span><kbd>Direito e arrastar</kbd> definir a linha</span><span><kbd>Borda de cima ou de baixo</kbd> avançar e recuar</span><span><kbd>Bordas laterais</kbd> girar em 360º</span><span><kbd>Laterais, no terço de baixo</kbd> deslizar o mapa</span><span><kbd>R</kbd> correr ou marchar</span><span><kbd>K</kbd> fustigar; <kbd>F</kbd> lançar à vontade</span><span><kbd>O</kbd> general reúne as tropas</span><span><kbd>Ctrl e clique</kbd> juntar à seleção</span><span><kbd>L</kbd> ir ao general</span><span><kbd>Esc</kbd> soltar o cursor</span><span><kbd>Roda</kbd> aproximar e afastar</span><span><kbd>Botão do meio</kbd> girar a câmera</span><span><kbd>Clique duplo</kbd> selecionar o mesmo tipo</span><span><kbd>Espaço</kbd> pausar; dá para ordenar parado</span></div>
   <button class="go">Preparar o exército</button></div>`;
+  const about = () => { m.querySelectorAll<HTMLElement>('#scene button').forEach(q => q.classList.toggle('on', q.dataset.c === scenario)); const N = scenario === 'aldeia' ? [590, 1000, 1380] : [1700, 2900, 4000]; $('about').textContent = (scenario === 'aldeia' ? 'Ligúria, 238 a.C. Um general, dois batalhões de hastados e um de vélites atacam uma aldeia fictícia. Na praça, os defensores não fogem. Boa para começar.' : 'Um exército consular enfrenta uma força de Cartago em um campo fictício da Apúlia, nas Guerras Púnicas. O general inimigo muda de plano a cada partida.') + ` Homens em campo, conforme o tamanho: cerca de ${N.map(q => q.toLocaleString('pt-BR')).join(', ')}.`; }; about();
+  m.querySelectorAll<HTMLButtonElement>('#scene button').forEach(b => (b.onclick = () => { scenario = b.dataset.c as typeof scenario; about(); }));
   const opts: Record<string, [() => boolean, (v: boolean) => void]> = { confine: [() => confine, v => (confine = v)], edge: [() => edgeTurn, v => (edgeTurn = v)], gfx: [() => !view.light, v => (view.light = !v)] };
   m.querySelectorAll<HTMLElement>('[data-opt]').forEach(row => { const [get, set] = opts[row.dataset.opt!], bs = [...row.querySelectorAll('button')], paint = () => bs.forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === get())); bs.forEach(b => (b.onclick = () => { set(b.dataset.v === '1'); paint(); })); paint(); });
   const hint = () => ($('hint').textContent = instant ? 'As tropas obedecem na hora, mesmo no meio do combate.' : 'As ordens levam até 5 segundos, conforme a distância do general. Mantenha-o perto da ação.'); hint();
@@ -361,10 +419,21 @@ function menu() {
   m.querySelector<HTMLButtonElement>('.go')!.onclick = () => { begin(); if (full !== !!document.fullscreenElement) fullscreen(full).then(grab); else grab(); };
 }
 function result() {
+  if (!snap?.over) return; $('speech').hidden = true;
+  // Vencida a batalha, dá para encerrar ou caçar quem foge, para que não volte a lutar.
+  if (snap.over.winner === 0 && !snap.pursue && snap.units.some(u => u.side === 1 && !u.gone && u.men > 0)) {
+    release(); const m = $('modal'), left = snap.units.reduce((a, u) => a + (u.side && !u.gone ? u.men : 0), 0); m.className = 'show';
+    m.innerHTML = `<div class="sheet small"><h1>Vitória</h1><p>O campo é seu. Ainda há ${left.toLocaleString('pt-BR')} inimigos em fuga: a cavalaria pode persegui-los.</p><div class="row"><button class="go" id="chase">Perseguir os fugitivos</button><button class="go" id="finish">Encerrar a batalha</button></div></div>`;
+    $('chase').onclick = () => { m.className = ''; post({ m: 'pursue' }); say('Persigam! A batalha acaba quando o último inimigo sair do campo.'); grab(); }; $('finish').onclick = report; return;
+  }
+  report();
+}
+function report() {
   if (!snap?.over) return; playing = false; release(); const w = snap.over.winner, m = $('modal'); m.className = 'show';
-  const plans: Record<string, string> = { cerco: 'cercar suas duas alas', frontal: 'romper o seu centro', altura: 'defender o terreno alto' };
+  const plans: Record<string, string> = { cerco: 'cercar suas duas alas', frontal: 'romper o seu centro', altura: 'defender o terreno alto', praca: 'segurar a praça e revidar quem se aproximasse' };
+  const slain = snap.units.reduce((a, u) => a + (u.side ? u.initial - u.men - u.fled : 0), 0), ran = snap.units.reduce((a, u) => a + (u.side ? u.fled + (u.routing ? u.men : 0) : 0), 0);
   const rows = snap.units.filter(u => u.side === 0).map(u => `<tr><td>${TYPES[u.type].name}</td><td>${u.initial}</td><td>${u.men}</td><td>${u.fled}</td><td>${u.kills}</td></tr>`).join('');
-  m.innerHTML = `<div class="sheet"><h1>${w === 0 ? 'Vitória' : 'Derrota'}</h1><p>O plano do inimigo era ${plans[snap.plan ?? 'frontal']}.</p><table><tr><th>Unidade</th><th>Início</th><th>Em campo</th><th>Fugiram</th><th>Baixas feitas</th></tr>${rows}</table><button class="go">Nova batalha</button></div>`;
+  m.innerHTML = `<div class="sheet"><h1>${w === 0 ? 'Vitória' : 'Derrota'}</h1><p>O plano do inimigo era ${plans[snap.plan ?? 'frontal']}. O inimigo perdeu ${slain.toLocaleString('pt-BR')} homens e ${ran.toLocaleString('pt-BR')} fugiram.</p><table><tr><th>Unidade</th><th>Início</th><th>Em campo</th><th>Fugiram</th><th>Baixas feitas</th></tr>${rows}</table><button class="go">Nova batalha</button></div>`;
   m.querySelector<HTMLButtonElement>('.go')!.onclick = menu;
 }
 

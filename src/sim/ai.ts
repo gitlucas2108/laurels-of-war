@@ -1,7 +1,7 @@
 import type { Order, Sim, Unit } from './sim';
-import { height } from './terrain';
+import { height, PLAZA } from './terrain';
 
-export type Plan = 'cerco' | 'frontal' | 'altura';
+export type Plan = 'cerco' | 'frontal' | 'altura' | 'praca';
 
 // General adversário: usa as mesmas ordens, atrasos e limites de visão do jogador.
 export class Commander {
@@ -14,7 +14,7 @@ export class Commander {
 
   constructor(private sim: Sim, private side: 0 | 1, plan?: Plan) {
     this.f = side ? -1 : 1;
-    const r = sim.rnd(); this.plan = plan ?? (r < 0.45 ? 'cerco' : r < 0.75 ? 'frontal' : 'altura');
+    const r = sim.rnd(); this.plan = plan ?? (sim.village && side ? 'praca' : r < 0.45 ? 'cerco' : r < 0.75 ? 'frontal' : 'altura');
     const mine = this.mine(); this.az = mine.reduce((a, u) => a + u.z, 0) / mine.length;
     for (const u of mine) this.home.set(u.id, { dx: u.x, dz: u.z - this.az });
     if (this.plan === 'altura') {
@@ -41,6 +41,7 @@ export class Commander {
     if (gap < 95 || line.some(u => u.engaged > 0) || !line.length) this.phase = 'fight';
     const h = this.side ? Math.PI : 0;
     for (const u of mine) this.stance(u, enemies);
+    if (this.plan === 'praca') { this.defend(mine, enemies); return; }
 
     if (this.phase === 'approach') {
       const ex = enemies.reduce((a, v) => a + v.cx, 0) / enemies.length;
@@ -80,6 +81,20 @@ export class Commander {
       this.attackBest(u, taken, held && this.plan === 'cerco');
     }
   }
+
+  // Defesa da aldeia: espera na praça, revida quem chega perto ou a castiga de longe, e volta.
+  private defend(mine: Unit[], enemies: Unit[]) {
+    const s = this.sim, far = (u: Unit) => Math.hypot(u.cx - PLAZA.x, u.cz - PLAZA.z), taken = new Map<number, number>();
+    const near = enemies.filter(v => far(v) < 78), hurt = mine.some(u => u.shelled > 0.04 || u.engaged > 0);
+    for (const u of mine) if (u.order.t === 'attack') taken.set(u.order.target, (taken.get(u.order.target) ?? 0) + 1);
+    for (const u of mine) {
+      if (u.engaged) continue;
+      if (u.def.general) { if (mine.some(v => v !== u && v.morale < 34 && this.dist(u, v) < 85)) s.rally(u); if (near.some(v => this.dist(u, v) < 24) || mine.length === 1) this.attackBest(u, taken, false); else if (far(u) > 32) this.home1(u); continue; }
+      const t = near.filter(v => far(v) < (hurt ? 78 : 44)).sort((a, b) => this.dist(u, a) + (taken.get(a.id) ?? 0) * 25 - this.dist(u, b) - (taken.get(b.id) ?? 0) * 25)[0];
+      if (t) { taken.set(t.id, (taken.get(t.id) ?? 0) + 1); this.order(u, { t: 'attack', target: t.id, run: this.dist(u, t) < 40 }); } else if (u.order.t === 'attack' || far(u) > 34) this.home1(u);
+    }
+  }
+  private home1(u: Unit) { const p = this.home.get(u.id)!; this.order(u, { t: 'move', x: p.dx, z: this.az + p.dz, h: Math.PI, run: false }); }
 
   // Escolhe a formação e as habilidades conforme a ameaça mais próxima.
   private stance(u: Unit, enemies: Unit[]) {
@@ -153,7 +168,7 @@ export class Commander {
   }
 
   private general(u: Unit, mine: Unit[], enemies: Unit[]) {
-    const others = mine.filter(v => v !== u); if (u.engaged) return;
+    const others = mine.filter(v => v !== u); if (others.some(v => v.morale < 30 && this.dist(u, v) < 85)) this.sim.rally(u); if (u.engaged) return;
     if (others.length <= 2) { enemies.sort((a, b) => this.dist(u, a) - this.dist(u, b)); this.order(u, { t: 'attack', target: enemies[0].id, run: true }); return; }
     const inf = others.filter(v => !this.sim.mounted(v.def)); const ref = inf.length ? inf : others;
     const weak = [...ref].sort((a, b) => a.morale - b.morale)[0];

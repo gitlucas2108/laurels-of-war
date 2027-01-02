@@ -1,5 +1,5 @@
 import raw from '../data/units.json';
-import { HALF_X, HALF_Z, height, inForest, inMud } from './terrain';
+import { clearOf, HALF_X, HALF_Z, height, inForest, inMud, PLAZA, YARDS } from './terrain';
 
 export type Formation = 'linha' | 'cerrada' | 'aberta' | 'lancas' | 'cunha' | 'tartaruga' | 'circulo';
 export interface UnitType {
@@ -27,6 +27,8 @@ export type Command =
   | { c: 'fire'; units: number[]; on: boolean }
   | { c: 'flame'; units: number[]; on: boolean }
   | { c: 'cry'; units: number[] }
+  | { c: 'rally'; units: number[] }
+  | { c: 'run'; units: number[]; on: boolean }
   | { c: 'giveGround'; units: number[] }
   | { c: 'feign'; units: number[] }
   | { c: 'relieve'; units: number[] };
@@ -42,9 +44,12 @@ export interface Unit {
   cx: number; cz: number; recentLoss: number; flankHits: number; kills: number;
   chargeT: number; lastEnemy: number; moving: boolean; fled: number; volley: number; role: number;
   guard: boolean; fire: boolean; cryT: number; cryCd: number; cheer: number; shelled: number; wavering: boolean; rash: number; armed: number; shotAt: number; flame: boolean;
+  running: boolean; rallyT: number; rallyCd: number; why: string; // why: o que mais pesa na moral agora
 }
 export interface Shot { x: number; z: number; tx: number; tz: number; t: number; dur: number; target: number; from: number; dmg: number; stone: boolean; flame?: boolean; bow?: boolean }
-export interface Setup { scale: number; seed: number; instant: boolean; player: 0 | 1 }
+export interface Setup { scale: number; seed: number; instant: boolean; player: 0 | 1; scene?: 'campo' | 'aldeia' }
+// Segundos com a praça tomada, sem defensores, para vencer.
+export const HOLD = 180;
 
 // Exaustão: até 40 quase não pesa; no limite, tira 40% do ataque e da defesa.
 const tired = (f: number) => (f < 40 ? f * 0.002 : 0.08 + ((f - 40) / 60) * 0.32);
@@ -69,11 +74,14 @@ export class Sim {
   shots: Shot[] = []; newShots: Shot[] = [];
   time = 0; tick = 0; started = false; over: null | { winner: number } = null;
   events: { t: string; side: number; unit: number }[] = [];
+  // Tempo de domínio da praça pelo atacante e se os defensores ainda a seguram.
+  hold = 0; held = true; pursue = false; readonly village: boolean;
   private s: number;
 
   constructor(public setup: Setup, armies?: { type: string; side: 0 | 1; x: number; z: number; files?: number }[]) {
     this.s = setup.seed || 1;
-    const list = armies ?? Sim.defaultArmies(setup.scale);
+    this.village = setup.scene === 'aldeia';
+    const list = armies ?? (this.village ? Sim.villageArmies(setup.scale) : Sim.defaultArmies(setup.scale));
     const cap = list.reduce((a, u) => a + Math.round(TYPES[u.type].men * setup.scale), 0);
     this.px = new Float32Array(cap); this.pz = new Float32Array(cap); this.hd = new Float32Array(cap);
     this.hp = new Float32Array(cap); this.st = new Uint8Array(cap); this.stT = new Float32Array(cap);
@@ -84,6 +92,14 @@ export class Sim {
     this.stats();
   }
 
+  // Assalto a uma aldeia lígure: força pequena, boa para aprender a combinar as tropas.
+  static villageArmies(scale: number): { type: string; side: 0 | 1; x: number; z: number; files?: number }[] {
+    const f = Math.round(Math.sqrt(scale * 4.2)), w = f * 0.625 + 2, p = PLAZA;
+    return [
+      { type: 'velites', side: 0, x: 0, z: -72 }, { type: 'hastati', side: 0, x: -w, z: -98, files: f }, { type: 'hastati', side: 0, x: w, z: -98, files: f }, { type: 'consul', side: 0, x: 0, z: -128 },
+      { type: 'ligcamp', side: 1, x: p.x, z: p.z - 14, files: Math.round(f * 1.2) }, { type: 'ligwar', side: 1, x: p.x, z: p.z + 6, files: Math.round(f * 1.1) }, { type: 'ligchefe', side: 1, x: p.x, z: p.z + 24 },
+    ];
+  }
   static defaultArmies(scale: number) {
     const out: { type: string; side: 0 | 1; x: number; z: number; files?: number }[] = [];
     // A largura das unidades cresce com a raiz da escala; o espaçamento acompanha.
@@ -119,7 +135,7 @@ export class Sim {
       order: { t: 'hold' }, pending: [], morale: def.morale, fatigue: 0, cohesion: 1, ammo: def.ammo,
       skirmish: (def.kind === 'light' && def.range < 90) || def.kind === 'horse_archer', engaged: 0, routing: false, routs: 0, gone: false, hidden: false,
       cx: x, cz: z, recentLoss: 0, flankHits: 0, kills: 0, chargeT: 0, lastEnemy: -1, moving: false, fled: 0, volley: 0, role: 0,
-      guard: false, fire: true, cryT: 0, cryCd: 0, cheer: 0, shelled: 0, wavering: false, rash: 0, armed: def.ammo > 0 ? 1 : 0, shotAt: -1, focus: -1, contactT: -99, breakT: 0, ownT: -99, own: false, chase: false, resume: null, flame: false,
+      guard: false, fire: true, cryT: 0, cryCd: 0, cheer: 0, shelled: 0, wavering: false, rash: 0, armed: def.ammo > 0 ? 1 : 0, shotAt: -1, focus: -1, contactT: -99, breakT: 0, ownT: -99, own: false, chase: false, resume: null, flame: false, running: false, rallyT: 0, rallyCd: 0, why: '',
     };
     this.units.push(u);
     const o = [0, 0];
@@ -178,6 +194,7 @@ export class Sim {
     const p = u.pending.shift(); if (!p) return;
     u.order = p.order;
     const o = p.order;
+    if (this.village && o.t === 'move') { const q = clearOf(o.x, o.z, 4); o.x = q.x; o.z = q.z; }
     // A ordem do jogador vale acima do combate em curso: a tropa larga a luta e vai ao novo alvo.
     u.own = !!p.user; u.resume = null; u.focus = -1; u.chase = false; u.breakT = 0;
     if (p.user && this.started) {
@@ -217,6 +234,8 @@ export class Sim {
       else if (cmd.c === 'fire') u.fire = cmd.on;
       else if (cmd.c === 'flame') u.flame = cmd.on && !!u.def.flame;
       else if (cmd.c === 'cry') this.cry(u);
+      else if (cmd.c === 'rally') this.rally(u);
+      else if (cmd.c === 'run') for (const o of [u.order, ...u.pending.map(q => q.order)]) { if (o.t === 'move' || o.t === 'attack') o.run = cmd.on; }
       else if (cmd.c === 'giveGround') this.give(u, { t: 'back', x: u.x - Math.sin(u.h) * 25, z: u.z - Math.cos(u.h) * 25 });
       else if (cmd.c === 'feign') this.give(u, { t: 'feign', x: u.x - Math.sin(u.h) * 95, z: u.z - Math.cos(u.h) * 95, h: u.h });
       else if (cmd.c === 'relieve') this.relieve(u);
@@ -228,6 +247,28 @@ export class Sim {
     u.cryT = 16; u.cryCd = 75; u.cheer = Math.max(u.cheer, 3);
     for (const v of this.units) if (v.side !== u.side && !v.gone && Math.hypot(v.cx - u.cx, v.cz - u.cz) < 65) v.morale -= 9 * (1.25 - v.def.discipline);
     this.events.push({ t: 'cry', side: u.side, unit: u.id }); return true;
+  }
+  // O general reúne a tropa: anima quem está perto e pode deter uma fuga. Leva tempo para repetir.
+  rally(u: Unit): boolean {
+    if (!u.def.general || u.rallyCd > 0 || u.routing || !this.started) return false;
+    u.rallyCd = 90; u.cheer = Math.max(u.cheer, 3);
+    for (const v of this.units) {
+      if (v.side !== u.side || v.gone || !v.members.length || Math.hypot(v.cx - u.cx, v.cz - u.cz) > 90) continue;
+      v.rallyT = 25; v.morale += 10;
+      if (v.routing && v.routs < 3 && !this.pursue && v.members.length > v.initial * 0.2) this.regroup(v);
+    }
+    this.events.push({ t: 'horn', side: u.side, unit: u.id }); return true;
+  }
+  private regroup(u: Unit) { u.routing = false; u.morale = Math.max(30, u.morale); u.h = u.side ? Math.PI : 0; u.x = u.cx; u.z = u.cz; u.order = { t: 'hold' }; this.events.push({ t: 'rally', side: u.side, unit: u.id }); }
+  inPlaza(u: Unit) { return this.village && Math.hypot(u.cx - PLAZA.x, u.cz - PLAZA.z) < PLAZA.r + 10; }
+  // Domínio da praça: conta quem está nela, duas vezes por segundo.
+  private plaza() {
+    const men = [0, 0]; for (const u of this.units) if (!u.gone && !u.routing) for (const id of u.members) if ((this.px[id] - PLAZA.x) ** 2 + (this.pz[id] - PLAZA.z) ** 2 < PLAZA.r ** 2) men[u.side]++;
+    const was = this.held, before = this.hold; this.held = men[0] <= men[1] * 2 || men[0] < 10;
+    if (was && !this.held) this.events.push({ t: 'plaza', side: 0, unit: -1 });
+    if (men[0] >= 10 && !men[1]) this.hold += 0.5; else if (men[1]) this.hold = 0;
+    if (before > 0 && !this.hold) this.events.push({ t: 'retake', side: 1, unit: -1 });
+    if (this.hold >= HOLD && !this.pursue) { this.over = { winner: 0 }; this.events.push({ t: 'end', side: 0, unit: -1 }); }
   }
   // Largar a luta por ordem do jogador expõe as costas, mas abala menos do que ser surpreendido.
   private calm(u: Unit) { return u.own && u.order.t !== 'hold' && (this.time - u.ownT < 6 || this.breaking(u)) ? 0.25 : 1; }
@@ -282,6 +323,7 @@ export class Sim {
       u.cx = sx / u.members.length; u.cz = sz / u.members.length;
       u.cohesion = clamp(1.1 - (err / Math.ceil(u.members.length / 3)) / 8, 0, 1);
     }
+    if (this.village && this.started && !this.over) this.plaza();
     for (const u of this.units) {
       if (u.gone || !u.members.length) continue;
       const d = u.def; let near = 1e9, support = 0, panic = 0, cheer = 0;
@@ -297,16 +339,21 @@ export class Sim {
       // cansaço
       const heavy = 0.7 + d.armour * 0.05, slopeUp = u.moving ? Math.max(0, (height(u.cx + Math.sin(u.h) * 6, u.cz + Math.cos(u.h) * 6) - height(u.cx, u.cz)) / 6) : 0;
       const running = u.moving && (u.routing || u.order.t === 'feign' || ((u.order.t === 'move' || u.order.t === 'attack') && u.order.run));
-      const foe = this.units[u.lastEnemy], uphill = u.engaged && foe ? clamp((height(foe.cx, foe.cz) - height(u.cx, u.cz)) * 0.12, 0, 0.8) : 0;
+      u.running = running; const foe = this.units[u.lastEnemy], uphill = u.engaged && foe ? clamp((height(foe.cx, foe.cz) - height(u.cx, u.cz)) * 0.12, 0, 0.8) : 0;
       let f = u.engaged ? 0.26 * (1 + uphill) : running ? 0.55 : u.moving ? 0.05 : -0.4;
       if (f > 0) f *= heavy * (1 + slopeUp * 3) * (inMud(u.cx, u.cz) ? 1.6 : 1) * (u.type === 'gauls' ? 2 : 1) * (this.mounted(d) ? 0.7 : 1);
       u.fatigue = clamp(u.fatigue + f * 0.5, 0, 100);
       // moral
       const loss = 1 - u.members.length / u.initial, g = this.general(u.side);
       let m = d.morale + 4 - loss * 46 - u.recentLoss * 62 - u.fatigue * 0.12 - Math.min(36, u.flankHits * 2.4) - Math.min(4, panic) * 4 - Math.min(9, u.shelled * 14) + Math.min(3, support) * 2 + Math.min(3, cheer) * 4;
-      if (u.cryT > 0) m += 9;
+      if (u.cryT > 0) m += 9; if (u.rallyT > 0) m += 8;
       if (g) m += Math.hypot(g.cx - u.cx, g.cz - u.cz) < 85 ? 9 : 0; else if (this.units.some(v => v.side === u.side && v.def.general)) m -= 11;
       if (u.cohesion < 0.4 && u.engaged) m -= 5;
+      // Quem defende a própria praça não foge enquanto ela resiste; perdê-la abala a todos.
+      const stand = this.village && u.side === 1 && this.held && this.inPlaza(u); if (stand) m = Math.max(m, 20); else if (this.village && u.side === 1 && !this.held) m -= 14;
+      const near2 = !!g && g !== u && Math.hypot(g.cx - u.cx, g.cz - u.cz) < 85;
+      const bad: [string, number][] = [['baixas', loss * 46 + u.recentLoss * 62], ['flancos', Math.min(36, u.flankHits * 2.4)], ['panico', Math.min(4, panic) * 4], ['projeteis', Math.min(9, u.shelled * 14)], ['cansaco', u.fatigue * 0.12], ['semgeneral', !g && this.units.some(v => v.side === u.side && v.def.general) ? 11 : 0], ['praca', this.village && u.side === 1 && !this.held ? 14 : 0]];
+      const worst = bad.reduce((p, q) => (q[1] > p[1] ? q : p)); u.why = stand ? 'defende' : worst[1] > 8 ? worst[0] : u.rallyT > 0 ? 'reunida' : u.cryT > 0 ? 'grito' : near2 ? 'general' : d.general ? 'comando' : '';
       u.morale += clamp(m - u.morale, -5, 2.2);
       u.shelled *= 0.86;
       const shaky = !u.routing && u.morale < 24; if (shaky && !u.wavering) this.events.push({ t: 'waver', side: u.side, unit: u.id }); u.wavering = shaky || (u.wavering && !u.routing && u.morale < 30);
@@ -316,13 +363,13 @@ export class Sim {
           if (q) { u.rash = 0; u.order = { t: 'attack', target: q.id, run: true }; this.faceTo(u, Math.atan2(q.cx - u.cx, q.cz - u.cz)); this.events.push({ t: 'rash', side: u.side, unit: u.id }); } }
       } else u.rash = 0;
       u.recentLoss *= 0.93; u.flankHits *= 0.86;
+      if (stand) u.morale = Math.max(u.morale, 14);
       if (!u.routing && u.morale < 12) {
         u.routing = true; u.routs++; u.pending = []; u.engaged = 0;
         this.events.push({ t: 'rout', side: u.side, unit: u.id });
         for (const v of this.units) if (v.side !== u.side && !v.gone && !v.routing && Math.hypot(v.cx - u.cx, v.cz - u.cz) < 45) v.cheer = 3.5;
-      } else if (u.routing && u.routs < 3 && near > 60 && m > 20 && u.members.length > u.initial * 0.2) {
-        u.routing = false; u.morale = 30; u.h = u.side ? Math.PI : 0; u.x = u.cx; u.z = u.cz; u.order = { t: 'hold' };
-        this.events.push({ t: 'rally', side: u.side, unit: u.id });
+      } else if (u.routing && u.routs < 3 && !this.pursue && near > 60 && m > 20 && u.members.length > u.initial * 0.2) {
+        this.regroup(u); u.morale = 30;
       }
     }
   }
@@ -330,7 +377,7 @@ export class Sim {
   private unitStep(u: Unit) {
     if (u.pending.length && u.pending[0].at <= this.time) this.apply(u);
     if (!u.members.length) { u.gone = true; if (u.def.general) { this.events.push({ t: 'general', side: u.side, unit: u.id }); for (const v of this.units) if (v.side === u.side && !v.gone) v.morale -= 14 * (1.4 - v.def.discipline); } return; }
-    u.cryT = Math.max(0, u.cryT - DT); u.cryCd = Math.max(0, u.cryCd - DT); u.cheer = Math.max(0, u.cheer - DT);
+    u.cryT = Math.max(0, u.cryT - DT); u.cryCd = Math.max(0, u.cryCd - DT); u.rallyT = Math.max(0, u.rallyT - DT); u.rallyCd = Math.max(0, u.rallyCd - DT); u.cheer = Math.max(0, u.cheer - DT);
     if (u.formation === 'circulo' && (u.engaged > 0 || u.ammo <= 0)) u.formation = 'aberta';
     if (u.engaged > 0) u.engaged = Math.max(0, u.engaged - DT);
     u.moving = false;
@@ -492,6 +539,12 @@ export class Sim {
       }
       const sl = Math.hypot(sx, sz), lim = 0.22; if (sl > lim) { sx *= lim / sl; sz *= lim / sl; }
       x += sx + this.kx[id] * DT; z += sz + this.kz[id] * DT; this.kx[id] *= 0.8; this.kz[id] *= 0.8;
+      // Cercados da aldeia: o soldado não atravessa, contorna.
+      if (this.village) for (const y of YARDS) {
+        const ax = x - y.x, az = z - y.z, q = ax * ax + az * az; if (q >= y.r * y.r) continue;
+        const q1 = Math.sqrt(q) || 0.01, way = ax * (gz - y.z) - az * (gx - y.x) >= 0 ? 1 : -1, sl2 = v * 0.8 * DT * way;
+        x = y.x + (ax / q1) * y.r - (az / q1) * sl2; z = y.z + (az / q1) * y.r + (ax / q1) * sl2;
+      }
       this.px[id] = x; this.pz[id] = z;
       if (v > 0.8 && !fighting && u.order.t !== 'back') face = Math.atan2(dx, dz);
       this.hd[id] = wrap(this.hd[id] + clamp(wrap(face - this.hd[id]), fighting ? -0.05 : -0.3, fighting ? 0.05 : 0.3));
@@ -620,6 +673,8 @@ export class Sim {
       const all = this.units.filter(u => u.side === k), left = all.filter(u => !u.gone && !u.routing);
       if (left.length && left.reduce((q, u) => q + u.members.length, 0) < 0.1 * all.reduce((q, u) => q + u.initial, 0)) for (const u of left) { u.routing = true; u.routs = 3; u.morale = 0; u.pending = []; }
     }
+    // Perseguição: a batalha só termina quando não restar derrotado em campo.
+    if (this.pursue) { if (![0, 1].every(s => this.units.some(u => u.side === s && !u.gone && u.members.length > 0))) { this.over = { winner: this.units.some(u => u.side === 0 && !u.gone && u.members.length > 0) ? 0 : 1 }; this.events.push({ t: 'end', side: this.over.winner, unit: -1 }); } return; }
     const alive = [0, 1].map(s => this.units.some(u => u.side === s && !u.gone && !u.routing && u.members.length > 0));
     if (!alive[0] || !alive[1]) { this.over = { winner: alive[0] ? 0 : 1 }; this.events.push({ t: 'end', side: this.over.winner, unit: -1 }); }
   }
