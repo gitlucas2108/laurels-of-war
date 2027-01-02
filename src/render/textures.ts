@@ -129,7 +129,7 @@ function stack(scene: Scene, n: number, layers: Paint[], aniso: number, scale = 
     if (mask) { const h = canvas(n); h.scale(scale, scale); mask(h); m = h.getImageData(0, 0, n, n).data; }
     // A linha 0 do canvas é o topo; na textura, v = 0 fica embaixo.
     const w = n * 4, o = k * n * w; for (let y = 0; y < n; y++) data.set(c.subarray((n - 1 - y) * w, (n - y) * w), o + y * w);
-    for (let y = 0; y < n; y++) for (let x = 3, s = (n - 1 - y) * w, d = o + y * w; x < w; x += 4) data[d + x] = m ? m[s + x] : 255;
+    for (let y = 0; y < n; y++) for (let x = 3, s = (n - 1 - y) * w, d = o + y * w; x < w; x += 4) data[d + x] = m ? m[s + x - 3] : 255; // a máscara está no vermelho: o alfa do canvas é sempre 255
   });
   const t = new RawTexture2DArray(data, n, n, layers.length, Constants.TEXTUREFORMAT_RGBA, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
   t.wrapU = t.wrapV = t.wrapR = Texture.WRAP_ADDRESSMODE; t.anisotropicFilteringLevel = aniso; return t;
