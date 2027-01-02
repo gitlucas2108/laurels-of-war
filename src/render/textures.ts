@@ -1,6 +1,10 @@
 // Texturas próprias, pintadas por código ao abrir o jogo: nenhum arquivo de terceiros.
 import type { Scene } from '@babylonjs/core/scene';
 import face from '../../docs/imagens/rosto.webp';
+import corpo from '../../docs/imagens/corpo.webp';
+import pano from '../../docs/imagens/pano.webp';
+import pecas from '../../docs/imagens/pecas.webp';
+import cavalo from '../../docs/imagens/cavalo.webp';
 import { RawTexture2DArray } from '@babylonjs/core/Materials/Textures/rawTexture2DArray';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { Constants } from '@babylonjs/core/Engines/constants';
@@ -22,7 +26,7 @@ function blotch(g: Ctx, count: number, col: (k: number) => string, r0: number, r
 }
 
 // Camadas do equipamento. A máscara diz quanto a cor da peça tinge a textura.
-export const L = { plain: 0, cloth: 1, mail: 2, linen: 3, strips: 4, face: 5, skin: 6, metal: 7, wood: 8, scutum: 9, aspis: 10, long: 11, caetra: 12, horse: 13, hair: 14, tile: 15, parma: 16, border: 17, plaid: 18, scutumB: 19, flag: 20 };
+export const L = { plain: 0, cloth: 1, mail: 2, linen: 3, strips: 4, face: 5, skin: 6, metal: 7, wood: 8, scutum: 9, aspis: 10, long: 11, caetra: 12, horse: 13, hair: 14, tile: 15, parma: 16, border: 17, plaid: 18, scutumB: 19, flag: 20, body: 21, wool: 22, gear: 23, steed: 24 };
 type Paint = [color: (g: Ctx) => void, mask?: (g: Ctx) => void];
 const S = 256;
 
@@ -136,8 +140,10 @@ function stack(scene: Scene, n: number, layers: Paint[], aniso: number, scale = 
 }
 // O rosto vem pintado sobre a escultura; se a imagem faltar, vale o desenho simples.
 export const gearTexture = async (scene: Scene) => {
-  const im = new Image(); im.src = face; const ok = await im.decode().then(() => true, () => false);
-  return stack(scene, S, ok ? PAINT.map((p, k): Paint => (k === L.face ? [g => g.drawImage(im, 0, 0, S, S), g => fill(g, '#000')] : p)) : PAINT, 4, 2);
+  const load = async (src: string) => { const im = new Image(); im.src = src; return im.decode().then(() => im, () => null); }, [im, ...sheets] = await Promise.all([face, corpo, pano, pecas, cavalo].map(load));
+  // Folhas pintadas sobre a escultura: à esquerda a cor, à direita onde a peça recebe a cor da tropa.
+  const half = (s: HTMLImageElement | null, k: number): Paint[1] => g => (s ? g.drawImage(s, k * s.width / 2, 0, s.width / 2, s.height, 0, 0, S, S) : fill(g, k ? '#fff' : '#bbb'));
+  return stack(scene, S, [...PAINT.map((p, k): Paint => (k === L.face && im ? [g => g.drawImage(im, 0, 0, S, S), g => fill(g, '#000')] : p)), ...sheets.map((s): Paint => [half(s, 0)!, half(s, 1)])], 4, 2);
 };
 
 // ---------- Solo ----------

@@ -129,7 +129,7 @@ def pinta(n=512):
     couro=S(.150,.172,q[1]-.35*np.maximum(q[2],0)+.05*np.maximum(-q[2],0)+.35*np.maximum(-q[2]-.0,0)*0); atras=S(.085,.11,q[1])*S(.010,-.012,q[2]); c=mix(c,(58,40,30),np.clip(couro+atras,0,1)*(.75+.25*pelo))
     s=np.where(al>.4,.92,.42+.58*s); c=c*s[:,None]*(.97+.06*fino)[:,None]
     im=np.ones((n,n,4),np.float32); im[...,:3]=np.clip(c.reshape(n,n,3)/255,0,1)[::-1]
-    b=bpy.data.images.new('rosto',n,n); b.pixels.foreach_set(im.ravel()); sc=bpy.context.scene; sc.render.image_settings.file_format='WEBP'; sc.render.image_settings.quality=88; sc.render.image_settings.color_mode='RGB'; sc.view_settings.view_transform='Raw'; b.file_format='WEBP'; b.filepath_raw=os.path.join(SAIDA,'rosto.webp'); b.save(quality=88)
+    b=bpy.data.images.new('rosto',n,n); b.pixels.foreach_set(im.ravel()); sc=bpy.context.scene; sc.render.image_settings.file_format='WEBP'; sc.render.image_settings.quality=88; sc.render.image_settings.color_mode='RGB'; sc.view_settings.view_transform='Raw'; b.file_format='WEBP'; b.filepath_raw=os.path.join(AQUI,'..','..','docs','imagens','rosto.webp'); b.save(quality=88)
     sys.stdout.flush()
 
 if __name__=='__main__':
