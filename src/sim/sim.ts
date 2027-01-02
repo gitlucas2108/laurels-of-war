@@ -91,11 +91,11 @@ export class Sim {
   private s: number;
   private ta: Float32Array; private tb: Float32Array; private tc: Float32Array;
 
-  constructor(public setup: Setup, armies?: { type: string; side: 0 | 1; x: number; z: number; files?: number }[]) {
+  constructor(public setup: Setup, armies?: { type: string; side: 0 | 1; x: number; z: number; files?: number; men?: number }[]) {
     this.s = setup.seed || 1;
     this.village = setup.scene === 'aldeia';
     const list = armies ?? (this.village ? Sim.villageArmies(setup.scale) : Sim.defaultArmies(setup.scale, setup.mercs));
-    const cap = list.reduce((a, u) => a + Math.round(TYPES[u.type].men * setup.scale), 0);
+    const cap = list.reduce((a, u) => a + ((u as { men?: number }).men ?? Math.round(TYPES[u.type].men * setup.scale)), 0);
     this.px = new Float32Array(cap); this.pz = new Float32Array(cap); this.hd = new Float32Array(cap);
     this.hp = new Float32Array(cap); this.st = new Uint8Array(cap); this.stT = new Float32Array(cap);
     this.ph = new Float32Array(cap); this.cd = new Float32Array(cap); this.sp = new Float32Array(cap);
@@ -104,7 +104,7 @@ export class Sim {
     // Traços de cada homem: passo, ritmo e tempo de reação próprios, fixos durante a batalha.
     const mix = (i: number, k: number) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
     this.ta = Float32Array.from({ length: cap }, (_, i) => mix(i, 1)); this.tb = Float32Array.from({ length: cap }, (_, i) => mix(i, 2)); this.tc = Float32Array.from({ length: cap }, (_, i) => mix(i, 3));
-    for (const a of list) this.add(a.type, a.side, a.x, a.z, a.files);
+    for (const a of list) this.add(a.type, a.side, a.x, a.z, a.files, (a as { men?: number }).men);
     this.stats();
   }
 
@@ -142,8 +142,9 @@ export class Sim {
 
   rnd() { this.s = (this.s + 0x6d2b79f5) | 0; let t = Math.imul(this.s ^ (this.s >>> 15), 1 | this.s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 
-  add(type: string, side: 0 | 1, x: number, z: number, files?: number) {
-    const e = LEVELS[side === this.setup.player ? 2 : this.setup.level ?? 2], base = TYPES[type], men = Math.round(base.men * this.setup.scale * e.men);
+  // `count` fixa o efetivo: na campanha, a tropa entra em campo com os homens que tem no mapa.
+  add(type: string, side: 0 | 1, x: number, z: number, files?: number, count?: number) {
+    const e = LEVELS[side === this.setup.player ? 2 : this.setup.level ?? 2], base = TYPES[type], men = count ?? Math.round(base.men * this.setup.scale * e.men);
     const def: UnitType = { ...base, morale: base.morale + e.morale, skill: base.skill + e.skill, armour: Math.max(0, base.armour + e.armour), charge: base.charge * e.charge };
     const f = def.formations[0] as Formation;
     const u: Unit = {

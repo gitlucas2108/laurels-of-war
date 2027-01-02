@@ -68,3 +68,4 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 #load h1 { margin: 18px 0 22px; font: 600 40px Georgia, serif; letter-spacing: .08em; color: var(--gold); }
 #load .bar { width: min(360px, 80vw); height: 6px; margin: 0 auto; background: rgba(255, 240, 210, .14); border-radius: 3px; overflow: hidden; } #load .bar i { display: block; width: 0; height: 100%; background: var(--gold); }
 #load p { margin: 12px 0 0; color: var(--dim); }
+.sheet h1.or { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 26px; }

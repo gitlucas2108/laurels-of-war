@@ -2,6 +2,8 @@ import { View } from './render/scene';
 import { loaded, step } from './boot';
 import { HOLD, Sim, TYPES, walls, type Level, type Command, type Formation, type Order } from './sim/sim';
 import { FORESTS, HALF_X, HALF_Z, MUD, PLAZA, YARDS, height } from './sim/terrain';
+import type { Campaign } from './campaign/screen';
+import type { Battle } from './campaign/field';
 import type { Snapshot, ToWorker } from './sim/worker';
 
 type U = Snapshot['units'][number];
@@ -18,7 +20,9 @@ let mercs = params.has('mercenarios');
 let rigor = (['0', '1', '2'].includes(params.get('nivel') ?? '') ? Number(params.get('nivel')) : 1) as Level; // valor fora da lista vira Normal
 // Última linha em que o jogador pode posicionar as tropas antes da batalha.
 const LIMIT = -50;
-const village = () => !!snap?.village, foeName = () => (village() ? 'Lígures' : 'Cartago');
+const village = () => !!snap?.village, foeName = () => war?.battle.foe ?? (village() ? 'Lígures' : 'Cartago');
+// Batalha vinda da campanha: exércitos próprios e para onde devolver o resultado.
+let war: { battle: Battle; level: Level; done: (units: Snapshot['units'], winner: number) => void } | null = null, campaign: Campaign | null = null;
 const inYard = (g: { x: number; z: number }) => village() && YARDS.some(y => Math.hypot(g.x - y.x, g.z - y.z) < y.r);
 const sel = view.selected, groups = new Map<string, number[]>();
 let pings: { x: number; z: number; t: number; hostile: boolean }[] = [], ghosts: { x: number; z: number; h: number; w: number; u: U; files: number }[] = [];
@@ -389,16 +393,18 @@ function drawOverlay(dt: number) {
 // ---------- Telas ----------
 // Fala do general enquanto as tropas se posicionam. Textos escritos para este jogo.
 const SPEECH = {
+  guerra: ['“Guardem as fileiras, confiem no homem ao lado e hoje voltaremos com louros.”', '“Roma nos observa. Quem ficar firme hoje terá o que contar amanhã.”'],
   campo: ['“Soldados! Cartago veio de longe para nos ver recuar. Mostrem que fez a viagem à toa.”', '“Guardem as fileiras, confiem no homem ao lado e hoje voltaremos com louros.”'],
   aldeia: ['“São valentes, mas brigam cada um por si. Nós lutamos juntos. Tomem aquela praça!”', '“Vélites à frente, escudos firmes atrás. Quando eles descerem, a cavalaria fecha a porta.”'],
 };
 // Tropas de cada cenário, para criar só os modelos que ele usa.
-const army = () => (scenario === 'aldeia' ? Sim.villageArmies(scale) : Sim.defaultArmies(scale, mercs)).map(u => u.type);
+const army = () => (war ? war.battle.armies : scenario === 'aldeia' ? Sim.villageArmies(scale) : Sim.defaultArmies(scale, mercs)).map(u => u.type);
 async function begin() {
   held = late = false; await view.need(army(), (n, all) => step('Reunindo as tropas', n / all)); loaded();
   sel.clear(); groups.clear(); view.reset(); snap = null; playing = true; $('modal').className = ''; orderKey = 'x'; $('log').innerHTML = '';
-  post({ m: 'init', setup: { scale: scenario === 'aldeia' ? Math.round(scale * 1.35) : scale, seed: Number(params.get('semente')) || (Math.random() * 1e9) | 0, instant, player: 0, scene: scenario, level: scenario === 'aldeia' ? undefined : rigor, mercs: scenario === 'campo' && mercs } }); setSpeed(1); view.setVillage(scenario === 'aldeia');
-  document.documentElement.style.setProperty('--pun', scenario === 'aldeia' ? '#c0a45e' : '#9a62c4'); $('speech').hidden = false; $('speech').textContent = SPEECH[scenario][(Math.random() * SPEECH[scenario].length) | 0];
+  const cottage = war ? war.battle.village : scenario === 'aldeia';
+  if (war) post({ m: 'init', armies: war.battle.armies, setup: { scale: 120, seed: (Math.random() * 1e9) | 0, instant, player: 0, scene: cottage ? 'aldeia' : 'campo', level: war.level } }); else post({ m: 'init', setup: { scale: scenario === 'aldeia' ? Math.round(scale * 1.35) : scale, seed: Number(params.get('semente')) || (Math.random() * 1e9) | 0, instant, player: 0, scene: scenario, level: scenario === 'aldeia' ? undefined : rigor, mercs: scenario === 'campo' && mercs } }); setSpeed(1); view.setVillage(cottage);
+  document.documentElement.style.setProperty('--pun', !war && cottage ? '#c0a45e' : '#9a62c4'); $('speech').hidden = false; $('speech').textContent = war ? SPEECH.guerra[(Math.random() * SPEECH.guerra.length) | 0] : SPEECH[scenario][(Math.random() * SPEECH[scenario].length) | 0];
   view.target.set(0, 0, -130); view.yaw = 0; view.pitch = 0.42; view.dist = 105; view.pitch = 0.36;
   const wait = setInterval(() => { if (snap) { clearInterval(wait); buildCards(); refresh(); } }, 30);
   attackMode = runMode = false; say('Posicione as tropas com o mouse e clique em Iniciar batalha.');
@@ -412,12 +418,12 @@ function pauseMenu() {
   <h2>Cursor</h2><div class="row" data-opt="confine"><button data-v="1">Preso à tela do jogo</button><button data-v="0">Livre</button></div>
   <h2>Bordas laterais da tela</h2><div class="row" data-opt="edge"><button data-v="1">Girar a câmera</button><button data-v="0">Deslizar o mapa</button></div>
   <h2>Gráficos</h2><div class="row" data-opt="gfx"><button data-v="1">Detalhados</button><button data-v="0">Leves</button></div>
-  <h2>Sair desta batalha</h2><div class="row" id="leave"><button data-go="again">Recomeçar a batalha</button><button data-go="menu">Voltar ao menu inicial</button></div><p id="sure">No menu inicial você muda o cenário, a dificuldade, os mercenários e o tamanho.</p></div>`;
+  <h2>Sair desta batalha</h2><div class="row" id="leave"><button data-go="again">Recomeçar a batalha</button><button data-go="menu">${war ? 'Bater em retirada' : 'Voltar ao menu inicial'}</button></div><p id="sure">${war ? 'A retirada conta como derrota, mas salva parte dos homens.' : 'No menu inicial você muda o cenário, a dificuldade, os mercenários e o tamanho.'}</p></div>`;
   options(m); $('resume').onclick = resume; $('resume').focus();
   m.querySelectorAll<HTMLButtonElement>('#leave button').forEach(b => (b.onclick = () => {
-    const again = b.dataset.go === 'again'; $('sure').textContent = 'A batalha atual será perdida.';
-    $('leave').innerHTML = `<button id="yes">${again ? 'Sim, recomeçar' : 'Sim, voltar ao menu'}</button><button id="no">Não, continuar a batalha</button>`;
-    $('yes').onclick = () => { held = late = false; if (again) begin().then(grab); else menu(); }; $('no').onclick = resume; $('no').focus();
+    const again = b.dataset.go === 'again'; $('sure').textContent = war && again ? 'A batalha volta ao começo, com as tropas inteiras.' : 'A batalha atual será perdida.';
+    $('leave').innerHTML = `<button id="yes">${again ? 'Sim, recomeçar' : war ? 'Sim, bater em retirada' : 'Sim, voltar ao menu'}</button><button id="no">Não, continuar a batalha</button>`;
+    $('yes').onclick = () => { held = late = false; if (again) begin().then(grab); else if (war) backToMap(snap!.units, 1); else menu(); }; $('no').onclick = resume; $('no').focus();
   }));
 }
 function resume() {
@@ -427,13 +433,22 @@ function options(m: HTMLElement) {
   const opts: Record<string, [() => boolean, (v: boolean) => void]> = { confine: [() => confine, v => (confine = v)], edge: [() => edgeTurn, v => (edgeTurn = v)], gfx: [() => !view.light, v => (view.light = !v)] };
   m.querySelectorAll<HTMLElement>('[data-opt]').forEach(row => { const [get, set] = opts[row.dataset.opt!], bs = [...row.querySelectorAll('button')], paint = () => bs.forEach(b => b.classList.toggle('on', (b.dataset.v === '1') === get())); bs.forEach(b => (b.onclick = () => { set(b.dataset.v === '1'); paint(); })); paint(); });
 }
+const resumable = () => { try { const q = JSON.parse(localStorage.getItem('laurels-campanha') ?? 'null'); return q?.v === 1 && !q.end; } catch { return false; } };
+async function openCampaign(anew: boolean) {
+  await step('Abrindo a campanha', 0.1); const [{ Campaign, saved, fresh }] = await Promise.all([import('./campaign/screen')]);
+  campaign ??= new Campaign({ icon, step, loaded, quit: menu, fight: (battle, lv, done) => { war = { battle, level: lv, done }; void begin().then(grab); } });
+  $('modal').className = ''; await campaign.start((anew ? null : saved()) ?? fresh(rigor));
+}
 function menu() {
+  war = null;
   playing = false; release(); const m = $('modal'); m.className = 'show';
   const opt = (v: number, t: string) => `<button data-s="${v}" class="${scale === v ? 'on' : ''}">${t}</button>`;
-  m.innerHTML = `<div class="sheet"><h1>LAURELS OF WAR</h1><p>Protótipo de batalha.</p>
-  <h2>Batalha</h2><div class="row" id="scene"><button data-c="aldeia">Assalto à aldeia</button><button data-c="campo">Campo aberto</button></div><p id="about"></p>
-  <div id="levels"><h2>Dificuldade</h2><div class="row">${['Fácil', 'Normal', 'Difícil'].map((t, i) => `<button data-l="${i}">${t}</button>`).join('')}</div><p id="levelhint"></p>
-  <h2>Mercenários</h2><div class="row" id="mercs"><button data-v="0">Só tropas romanas</button><button data-v="1">Contratar hoplitas gregos</button></div><p>Os hoplitas entram no lugar de um batalhão de triários. Só eles formam a falange no seu exército.</p></div>
+  m.innerHTML = `<div class="sheet"><h1>LAURELS OF WAR</h1>
+  <h2>Campanha</h2><p>Conduza Roma na guerra pela Itália e pela Sicília, a partir de 213 a.C. Vale a dificuldade escolhida abaixo.</p><div class="row" id="camp"><button class="go" data-n="0" ${resumable() ? '' : 'hidden'}>Continuar a campanha</button><button class="go" data-n="1">Nova campanha</button></div><p id="campsure"></p>
+  <h1 class="or">Batalha avulsa</h1>
+  <h2>Cenário</h2><div class="row" id="scene"><button data-c="aldeia">Assalto à aldeia</button><button data-c="campo">Campo aberto</button></div><p id="about"></p>
+  <div id="levels"><h2>Dificuldade</h2><div class="row">${['Fácil', 'Normal', 'Difícil'].map((t, i) => `<button data-l="${i}">${t}</button>`).join('')}</div><p id="levelhint"></p></div>
+  <div id="mercbox"><h2>Mercenários</h2><div class="row" id="mercs"><button data-v="0">Só tropas romanas</button><button data-v="1">Contratar hoplitas gregos</button></div><p>Os hoplitas entram no lugar de um batalhão de triários. Só eles formam a falange no seu exército.</p></div>
   <h2>Tamanho da batalha</h2><div class="row" id="size">${opt(70, 'Pequena')}${opt(120, 'Média')}${opt(165, 'Grande')}</div>
   <h2>Comando</h2><div class="row" id="mode"><button data-i="1" class="${instant ? 'on' : ''}">Imediato</button><button data-i="0" class="${instant ? '' : 'on'}">Com mensageiros</button></div><p id="hint"></p>
   <h2>Tela</h2><div class="row" id="screen"><button data-f="1" class="${full ? 'on' : ''}">Tela cheia</button><button data-f="0" class="${full ? '' : 'on'}">Janela</button></div>
@@ -441,18 +456,22 @@ function menu() {
   <h2>Bordas laterais da tela</h2><div class="row" data-opt="edge"><button data-v="1">Girar a câmera</button><button data-v="0">Deslizar o mapa</button></div>
   <h2>Gráficos</h2><div class="row" data-opt="gfx"><button data-v="1">Detalhados</button><button data-v="0">Leves</button></div>
   <h2>Controles</h2><div class="keys"><span><kbd>Clique</kbd> selecionar uma unidade</span><span><kbd>Clicar e arrastar</kbd> selecionar várias</span><span><kbd>Clique no inimigo</kbd> atacar, com qualquer botão</span><span><kbd>Direito no chão</kbd> mover; duplo para correr</span><span><kbd>Direito e arrastar</kbd> definir a linha</span><span><kbd>Borda de cima ou de baixo</kbd> avançar e recuar</span><span><kbd>Bordas laterais</kbd> girar em 360º</span><span><kbd>Laterais, no terço de baixo</kbd> deslizar o mapa</span><span><kbd>R</kbd> correr ou marchar</span><span><kbd>K</kbd> fustigar; <kbd>F</kbd> lançar à vontade</span><span><kbd>O</kbd> general reúne as tropas</span><span><kbd>Ctrl e clique</kbd> juntar à seleção</span><span><kbd>L</kbd> ir ao general</span><span><kbd>Esc</kbd> soltar o cursor</span><span><kbd>Roda</kbd> aproximar e afastar</span><span><kbd>Botão do meio</kbd> girar a câmera</span><span><kbd>Clique duplo</kbd> selecionar o mesmo tipo</span><span><kbd>Espaço</kbd> pausar; dá para ordenar parado</span></div>
-  <button class="go">Preparar o exército</button></div>`;
+  <button class="go" id="prep">Preparar o exército</button></div>`;
   const levels = () => { m.querySelectorAll<HTMLElement>('#levels button').forEach(q => q.classList.toggle('on', Number(q.dataset.l) === rigor)); $('levelhint').textContent = ['Inimigo em menor número, com menos moral e defesa. O general dele demora a reagir.', 'Forças parecidas. O inimigo cede mais cedo e demora a perceber seus flancos abertos.', 'Inimigo com força total, em leve vantagem numérica, e um general que explora cada brecha.'][rigor]; }; levels();
   m.querySelectorAll<HTMLButtonElement>('#levels button').forEach(b => (b.onclick = () => { rigor = Number(b.dataset.l) as Level; levels(); }));
   const hire = () => m.querySelectorAll<HTMLButtonElement>('#mercs button').forEach(b => { b.classList.toggle('on', (b.dataset.v === '1') === mercs); b.onclick = () => { mercs = b.dataset.v === '1'; hire(); }; }); hire();
-  const about = () => { $('levels').hidden = scenario === 'aldeia'; m.querySelectorAll<HTMLElement>('#scene button').forEach(q => q.classList.toggle('on', q.dataset.c === scenario)); const N = scenario === 'aldeia' ? [590, 1000, 1380] : [1700, 2900, 4000]; $('about').textContent = (scenario === 'aldeia' ? 'Ligúria, 238 a.C. Um general, dois batalhões de hastados e um de vélites atacam uma aldeia fictícia. Na praça, os defensores não fogem. Boa para começar.' : 'Um exército consular enfrenta uma força de Cartago em um campo fictício da Apúlia, nas Guerras Púnicas. O general inimigo muda de plano a cada partida.') + ` Homens em campo, conforme o tamanho: cerca de ${N.map(q => q.toLocaleString('pt-BR')).join(', ')}.`; }; about();
+  const about = () => { $('mercbox').hidden = scenario === 'aldeia'; m.querySelectorAll<HTMLElement>('#scene button').forEach(q => q.classList.toggle('on', q.dataset.c === scenario)); const N = scenario === 'aldeia' ? [590, 1000, 1380] : [1700, 2900, 4000]; $('about').textContent = (scenario === 'aldeia' ? 'Ligúria, 238 a.C. Um general, dois batalhões de hastados e um de vélites atacam uma aldeia fictícia. Na praça, os defensores não fogem. Boa para começar.' : 'Um exército consular enfrenta uma força de Cartago em um campo fictício da Apúlia, nas Guerras Púnicas. O general inimigo muda de plano a cada partida.') + ` Homens em campo, conforme o tamanho: cerca de ${N.map(q => q.toLocaleString('pt-BR')).join(', ')}.`; }; about();
   m.querySelectorAll<HTMLButtonElement>('#scene button').forEach(b => (b.onclick = () => { scenario = b.dataset.c as typeof scenario; about(); }));
+  m.querySelectorAll<HTMLButtonElement>('#camp button').forEach(b => (b.onclick = () => {
+    if (b.dataset.n === '1' && resumable() && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Sim, começar outra'; $('campsure').textContent = 'A campanha salva será substituída.'; return; }
+    if (full !== !!document.fullscreenElement) void fullscreen(full); void openCampaign(b.dataset.n === '1');
+  }));
   options(m);
   const hint = () => ($('hint').textContent = instant ? 'As tropas obedecem na hora, mesmo no meio do combate.' : 'As ordens levam até 5 segundos, conforme a distância do general. Mantenha-o perto da ação.'); hint();
   m.querySelectorAll<HTMLButtonElement>('#size button').forEach(b => (b.onclick = () => { scale = Number(b.dataset.s); m.querySelectorAll('#size button').forEach(q => q.classList.toggle('on', q === b)); }));
   m.querySelectorAll<HTMLButtonElement>('#mode button').forEach(b => (b.onclick = () => { instant = b.dataset.i === '1'; m.querySelectorAll('#mode button').forEach(q => q.classList.toggle('on', q === b)); hint(); }));
   m.querySelectorAll<HTMLButtonElement>('#screen button').forEach(b => (b.onclick = () => { full = b.dataset.f === '1'; m.querySelectorAll('#screen button').forEach(q => q.classList.toggle('on', q === b)); }));
-  m.querySelector<HTMLButtonElement>('.go')!.onclick = async () => { const f = full !== !!document.fullscreenElement ? fullscreen(full) : null; await begin(); await f; grab(); };
+  $('prep').onclick = async () => { const f = full !== !!document.fullscreenElement ? fullscreen(full) : null; await begin(); await f; grab(); };
 }
 function result() {
   if (held) { late = true; return; } if (!snap?.over || !playing) return; $('speech').hidden = true;
@@ -464,18 +483,20 @@ function result() {
   }
   report();
 }
+function backToMap(units: Snapshot['units'], winner: number) { const d = war!.done; war = null; $('modal').className = ''; view.setVillage(false); d(units, winner); }
 function report() {
   if (!snap?.over) return; playing = false; release(); const w = snap.over.winner, m = $('modal'); m.className = 'show';
   const plans: Record<string, string> = { cerco: 'cercar suas duas alas', frontal: 'romper o seu centro', altura: 'defender o terreno alto', praca: 'segurar a praça e revidar quem se aproximasse' };
   const slain = snap.units.reduce((a, u) => a + (u.side ? u.initial - u.men - u.fled : 0), 0), ran = snap.units.reduce((a, u) => a + (u.side ? u.fled + (u.routing ? u.men : 0) : 0), 0);
   const rows = snap.units.filter(u => u.side === 0).map(u => `<tr><td>${TYPES[u.type].name}</td><td>${u.initial}</td><td>${u.men}</td><td>${u.fled}</td><td>${u.kills}</td></tr>`).join('');
-  m.innerHTML = `<div class="sheet"><h1>${w === 0 ? 'Vitória' : 'Derrota'}</h1><p>O plano do inimigo era ${plans[snap.plan ?? 'frontal']}. O inimigo perdeu ${slain.toLocaleString('pt-BR')} homens e ${ran.toLocaleString('pt-BR')} fugiram.</p><table><tr><th>Unidade</th><th>Início</th><th>Em campo</th><th>Fugiram</th><th>Baixas feitas</th></tr>${rows}</table><button class="go">Nova batalha</button></div>`;
-  m.querySelector<HTMLButtonElement>('.go')!.onclick = menu;
+  m.innerHTML = `<div class="sheet"><h1>${w === 0 ? 'Vitória' : 'Derrota'}</h1><p>O plano do inimigo era ${plans[snap.plan ?? 'frontal']}. O inimigo perdeu ${slain.toLocaleString('pt-BR')} homens e ${ran.toLocaleString('pt-BR')} fugiram.</p><table><tr><th>Unidade</th><th>Início</th><th>Em campo</th><th>Fugiram</th><th>Baixas feitas</th></tr>${rows}</table><button class="go">${war ? 'Voltar ao mapa' : 'Nova batalha'}</button></div>`;
+  const units = snap.units; m.querySelector<HTMLButtonElement>('.go')!.onclick = () => (war ? backToMap(units, w) : menu());
 }
 
 // ---------- Laço principal ----------
 let last = performance.now(), ui = 0, hov = 0, frames = 0, tf = last, level = 1, slow = 0;
 view.engine.runRenderLoop(() => {
+  if (campaign?.open) { last = performance.now(); return; } // o mapa cobre a tela: a batalha não precisa ser desenhada
   const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
   moveCamera(dt); drawCursor(); view.frame(dt); drawOverlay(dt); frames++;
   if (now - hov > 90) { hov = now; hovering(); }
@@ -490,7 +511,7 @@ view.engine.runRenderLoop(() => {
     $('perf').textContent = `${fps.toFixed(0)} quadros/s · simulação ${(snap?.cost ?? 0).toFixed(1)} ms · resolução ${Math.round(100 / level)}%`;
   }
 });
-(window as any).__game = { height, view, cmd, post, begin, mouse, locked: () => locked, snap: () => snap, sel, setSpeed };
+(window as any).__game = { campaign: () => campaign, height, view, cmd, post, begin, mouse, locked: () => locked, snap: () => snap, sel, setSpeed };
 post({ m: 'init', setup: { scale: 70, seed: 5, instant: true, player: 0 } });
 view.dist = 70; view.pitch = 0.2; view.target.set(0, 0, -160); menu(); loaded();
 // O resto das tropas é criado aos poucos, com o menu já aberto.
