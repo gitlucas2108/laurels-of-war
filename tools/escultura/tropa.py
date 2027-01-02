@@ -198,15 +198,15 @@ if __name__=='__main__':
     bpy.ops.wm.read_factory_settings(use_empty=True); so=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
     fina=lambda p: np.clip(.15+.85*np.clip((p[:,2]-.90)/.20,0,1)*np.clip((p[:,1]-1.45)/.1,0,1),0,1) # mais detalhe na cabeça do cavalo
     # nome, forma, limites, passo, triângulos por nível, folha, região, pintura, metade
-    F=[('bracoD',braco_dir,(.15,.80,-.08),(.32,1.45,.08),.0024,(400,80),'corpo',(0,0,.5,.5),t_pele,False,None),
-       ('bracoE',braco_esq,(-.33,1.03,-.09),(-.15,1.45,.31),.0024,(360,80),'corpo',(.5,0,1,.5),t_pele,False,None),
+    F=[('bracoD',braco_dir,(.15,.80,-.08),(.32,1.45,.08),.0024,(400,100),'corpo',(0,0,.5,.5),t_pele,False,None),
+       ('bracoE',braco_esq,(-.33,1.03,-.09),(-.15,1.45,.31),.0024,(360,100),'corpo',(.5,0,1,.5),t_pele,False,None),
        ('perna',perna,(.01,-.01,-.11),(.20,.82,.22),.0030,(420,90),'corpo',(0,.5,.5,1),t_perna,False,None),
        ('tronco',tronco,(-.27,.82,-.17),(.27,1.49,.17),.004,(600,150),'corpo',(.5,.5,1,1),t_pele,False,None),
        ('tunica',tunica,(-.30,.48,-.26),(.30,1.50,.26),.0036,(760,150),'pano',(0,0,.72,1),lambda f,p,n:t_pano(f,p,n,barra_t),False,None),
        ('manga',manga,(.12,1.17,-.10),(.34,1.48,.10),.0026,(190,44),'pano',(.72,0,1,.5),lambda f,p,n:t_pano(f,p,n,barra_m),False,None),
        ('pele',pele,(0-.18,1.10,-.22),(.18,1.88,.23),.0036,(520,130),'pano',(.72,.5,1,1),t_pele_lobo,False,None),
-       ('elmo',elmo,(-.13,1.49,-.19),(.13,1.84,.14),.0020,(260,56),'pecas',(0,0,.5,.5),t_metal,True,None),
-       ('elmoG',elmo_grego,(-.13,1.49,-.19),(.13,1.84,.17),.0020,(260,56),'pecas',(.5,0,1,.5),t_metal,True,None),
+       ('elmo',elmo,(-.13,1.49,-.19),(.13,1.84,.14),.0020,(260,84),'pecas',(0,0,.5,.5),t_metal,True,None),
+       ('elmoG',elmo_grego,(-.13,1.49,-.19),(.13,1.84,.17),.0020,(260,84),'pecas',(.5,0,1,.5),t_metal,True,None),
        ('couraca',couraca,(-.28,.90,-.18),(.28,1.51,.18),.0036,(620,150),'pecas',(0,.5,.5,1),t_metal,False,None),
        ('greva',greva,(.01,.08,-.10),(.20,.56,.10),.0026,(170,50),'pecas',(.5,.5,.72,.72),t_metal,False,None),
        ('cabelo',cabelo,(-.13,1.38,-.15),(.13,1.80,.12),.0024,(240,70),'pecas',(.72,.5,1,.78),t_pelo,True,None),
@@ -233,7 +233,7 @@ if __name__=='__main__':
     for k,v in folhas.items(): salva(k,v)
     if not so or 'rosto' in so:
         vis=lambda p: np.clip(.10+.90*np.clip((p[:,2]-.01)/.05,0,1)*np.clip((1.70-p[:,1])/.05,0,1)*np.clip((p[:,1]-1.47)/.04,0,1),0,1)
-        for nome,f,lo,hi,h,ts,uv,peso,forca in [('cabeca',cabeca,(-.12,1.41,-.14),(.12,1.79,.15),.0016,(800,120),uvrosto,vis,0.0),('cota',cota,(-.30,.72,-.25),(.30,1.52,.25),.004,(520,120),uvcil(0,0,.73,1.46,2),None,1.0),('roupa',roupa,(-.29,.82,-.19),(.29,1.52,.19),.004,(380,120),uvcil(0,0,.86,1.46,2),None,.5),('calca',calca,(.01,.05,-.13),(.22,.83,.16),.0036,(260,80),uvcil(.103,0,0,.82),None,.8)]:
+        for nome,f,lo,hi,h,ts,uv,peso,forca in [('cabeca',cabeca,(-.12,1.41,-.14),(.12,1.79,.15),.0016,(800,190),uvrosto,vis,0.0),('cota',cota,(-.30,.72,-.25),(.30,1.52,.25),.004,(520,120),uvcil(0,0,.73,1.46,2),None,1.0),('roupa',roupa,(-.29,.82,-.19),(.29,1.52,.19),.004,(380,120),uvcil(0,0,.86,1.46,2),None,.5),('calca',calca,(.01,.05,-.13),(.22,.83,.16),.0036,(260,80),uvcil(.103,0,0,.82),None,.8)]:
             o=malha(f,lo,hi,h)
             for k,tr in enumerate(ts): v,t=reduz(o,tr,peso); pronto[nome+str(k)]=C.grava(nome+str(k),f,v,t,uv,forca)
             bpy.data.objects.remove(o)
