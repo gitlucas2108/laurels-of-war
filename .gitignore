@@ -1,6 +1,7 @@
 # Gerado pela instalação e pela montagem
 node_modules/
 dist/
+__pycache__/
 *.log
 *.local
 

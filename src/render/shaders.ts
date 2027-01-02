@@ -22,7 +22,7 @@ float sunlit(vec3 l){
 vec3 ambient(vec3 n){ return mix(vec3(0.40,0.33,0.25), vec3(0.47,0.56,0.72), n.y*0.5+0.5); }
 vec3 lit(vec3 base, vec3 n, float shade, float ao){
   float d = max(dot(n, -sun), 0.0);
-  return base * (ambient(n)*0.78*ao + vec3(2.45,1.98,1.38)*d*shade*mix(0.3,1.0,ao));
+  return base * (ambient(n)*0.68*ao + vec3(2.78,2.24,1.54)*d*shade*mix(0.3,1.0,ao));
 }
 vec3 finish(vec3 c, vec3 ray, float dist){
   float f = 1.0 - exp(-pow(dist*0.00046, 1.45));
@@ -111,7 +111,14 @@ void main(){
   float team = floor(vC.a+0.001), ao = fract(vC.a+0.001)*vS.y; ao = clamp(ao*1.04,0.0,1.0);
   float mat = floor(vM.x+0.5), s1 = fract(vS.x*17.3), s2 = fract(vS.x*31.7);
   if(mat > 8.5 && mat < 9.5 && s2 > 0.5) mat = 19.0; // dois emblemas no mesmo exército
-  vec4 tx = texture(gear, vec3(vM.yz, mat)); vec3 tint = mix(vC.rgb, vC.rgb*vT.rgb, team);
+  vec4 tx = texture(gear, vec3(vM.yz, mat));
+  // Folhas esculpidas: pele, lã, metal ou pelo, e cavalo.
+  bool sheet = mat > 20.5; if(sheet) mat = mat < 21.5 ? 6.0 : mat < 22.5 ? 1.0 : mat < 23.5 ? (vM.w > 0.3 ? 7.0 : 14.0) : 13.0;
+  if(sheet) tx.rgb *= mat < 1.5 ? 1.12 : mat < 6.5 ? 1.2 : mat < 7.5 ? 1.1 : mat < 14.5 && mat > 13.5 ? 0.9 : 1.2; else if(mat > 4.5 && mat < 6.5) tx.rgb *= 1.14;
+  // Tintas de época: o vermelho e o roxo puxam para a terra; escudos têm desgaste e sujeira embaixo.
+  if(d < 60.0 && (mat > 8.5 && mat < 12.5 || mat > 15.5 && mat < 16.5 || mat > 18.5 && mat < 19.5)){ vec2 q = vM.yz*vec2(5.0,8.0)+vS.x*37.0; float w = sin(q.x*1.7+sin(q.y*2.1))*sin(q.y*1.3+sin(q.x*2.7)*1.6); tx.rgb *= (0.80+0.13*w+0.12*s1)*mix(0.72,1.05,smoothstep(0.0,0.55,vM.z)); }
+  vec3 tint = mix(vC.rgb, vC.rgb*vT.rgb, team);
+  if(team > 0.5) tint = mix(tint, vec3(dot(tint,vec3(0.35,0.5,0.15)))*vec3(1.15,0.95,0.75), 0.20);
   // Lã desbotada em graus diferentes; bronze mais novo ou mais velho; cabelos variados.
   if(mat > 0.5 && mat < 1.5) tint = mix(tint, vec3(dot(tint,vec3(0.4)))*vec3(1.25,1.0,0.82), s1*0.6)*0.82;
   if(mat > 6.5 && mat < 7.5) tint *= mix(vec3(0.72,0.66,0.6), vec3(1.08,1.05,1.0), s2);
@@ -130,7 +137,7 @@ void main(){
   vec3 h = normalize(v - sun); float g = vM.w, nv = max(dot(n,v),0.0);
   if(g > 0.02){ vec3 r = reflect(-v,n); vec3 env = mix(vec3(0.16,0.12,0.07), vec3(0.62,0.74,0.92), smoothstep(-0.25,0.5,r.y)); env += vec3(0.75,0.6,0.42)*smoothstep(0.35,0.95,dot(r,-sun))*sh;
     c = mix(c, base*env*3.0*ao, g*0.62); c += (base*1.6+0.12)*vec3(2.6,2.2,1.7)*pow(max(dot(n,h),0.0), mix(12.0,60.0,g))*g*sh*tx.r*ao; }
-  c += ambient(n)*base*pow(1.0-nv,3.0)*0.6*ao;
+  c += ambient(n)*base*pow(1.0-nv,3.0)*0.6*ao + (base+0.02)*vec3(2.0,1.6,1.05)*pow(1.0-nv,4.0)*max(dot(-v,-sun)*0.5+0.5,0.0)*sh*ao; // contorno de sol
   c = mix(c, c*1.1+vec3(0.02,0.014,0.004), vT.a);
   gl_FragColor = vec4(finish(c,-v,d),1.0);
 }`;
