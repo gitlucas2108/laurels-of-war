@@ -24,12 +24,13 @@
 <canvas id="map" width="200" height="156"></canvas>
 <div id="tip" hidden></div>
 <div id="cursor" hidden></div>
-<nav id="cam"><button data-spin="-1" title="Girar a câmera">⟲</button><button data-spin="1" title="Girar a câmera">⟳</button><button id="full" title="Tela cheia ou janela">⛶</button></nav>
+<nav id="cam"><button id="pausemenu" title="Menu da batalha (Esc)">☰ Menu</button><button data-spin="-1" title="Girar a câmera">⟲</button><button data-spin="1" title="Girar a câmera">⟳</button><button id="full" title="Tela cheia ou janela">⛶</button></nav>
 <nav id="time">
   <button data-speed="0" title="Pausar (Espaço)">❚❚</button><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
 </nav>
 <div id="dock"><section id="orders"></section><footer id="cards"></footer></div>
 <div id="modal"></div>
-<script type="module" src="/src/main.ts"></script>
+<div id="load" class="show"><div><svg viewBox="0 0 120 120" aria-hidden="true"><path d="M56 108C24 100 12 72 22 34M64 108c32-8 44-36 34-74"/><path class="leaf" d="M22 34c-8-8-7-18-1-24 6 7 7 16 1 24zM17 54C6 50 1 42 3 33c9 3 15 11 14 21zM19 74C8 74 0 68-1 59c10-1 18 5 20 15zM30 92c-10 4-20 1-25-7 9-5 19-2 25 7zM98 34c8-8 7-18 1-24-6 7-7 16-1 24zM103 54c11-4 16-12 14-21-9 3-15 11-14 21zM101 74c11 0 19-6 20-15-10-1-18 5-20 15zM90 92c10 4 20 1 25-7-9-5-19-2-25 7z"/></svg><h1>LAURELS OF WAR</h1><div class="bar" role="progressbar" aria-label="Carregamento" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="loadbar"></i></div><p id="loadtext">Abrindo o jogo</p></div></div>
+<script type="module" src="/src/start.ts"></script>
 </body>
 </html>
